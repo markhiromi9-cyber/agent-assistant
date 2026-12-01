@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "antigravity-maid-widget": {
+      "command": "node",
+      "args": ["mcp.cjs"]
+    }
+  }
+}

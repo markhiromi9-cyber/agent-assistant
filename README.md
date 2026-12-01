@@ -1,0 +1,112 @@
+# Antigravity Maid Widget
+
+**English** | [简体中文](README.zh-CN.md)
+
+A lightweight, transparent desktop companion for **Google Antigravity** (Antigravity 2.0, Antigravity IDE, and Antigravity CLI), replicated 1:1 from [Feeesack/codex-maid-widget](https://github.com/Feeesack/codex-maid-widget) and featuring a bespoke **Starcat Maid (星喵女仆)** virtual avatar.
+
+<img src="assets/icons/app-128.png" width="76" alt="Antigravity Maid Widget application icon">
+
+## Screenshots
+
+| Usage Window & Starcat Maid | Maid's Note Bubble | Settings & Character Library |
+| --- | --- | --- |
+| [<img src="docs/screenshots/widget-quota.png" width="240" alt="Starcat Maid desktop widget showing 5h rolling window">](docs/screenshots/widget-quota.png) | [<img src="docs/screenshots/widget-phrase.png" width="240" alt="Starcat Maid custom phrase bubble">](docs/screenshots/widget-phrase.png) | [<img src="docs/screenshots/settings-appearance.png" width="260" alt="Settings window with 4 built-in Starcat poses">](docs/screenshots/settings-appearance.png) |
+
+## Features
+
+- **1:1 Desktop Companion Experience**: Transparent floating window with continuous breathing, paired press/release bounce animations, five selectable interaction sound presets, screen-midpoint mirror flipping, bottom-corner snapping, optional bottom-corner head peeking (independent bottom/side sliders), always-on-top, click-through, live opacity & scale previews, and bilingual (**简体中文 / English**) UI.
+- **4 Built-in Starcat Poses + Custom Character Library**:
+  - `星喵-托腮` (*Starcat · Daydream*, default)
+  - `星喵-脆皮` (*Starcat · Fragile*)
+  - `星喵-探头` (*Starcat · Peeking*)
+  - `星喵-星夜` (*Starcat · Starlight*)
+  - Automatic bubble palette matching per character (including pixel-color extraction for imported PNG/WebP/GIF/JPG characters!).
+- **Real Local Antigravity Telemetry**:
+  - Incrementally reads local transcripts across `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-ide/brain`, and `~/.gemini/antigravity-cli/brain` (discarding message content; counting numeric token metadata only).
+  - Tracks **5-hour rolling window** & **weekly** usage pools (Gemini pool + partner model pool), **today**, **this week** (Monday–today), and **latest completed turn** token totals.
+  - Plays a cheerful bounce + audio cue ("duang!") whenever a new turn completes.
+- **Conversation Inspector**:
+  - Auto-detects the active conversation (via Antigravity hooks or latest transcript) or lets you manually pick from up to 30 recent local conversations.
+  - Displays project/workspace name, real context window usage (`input_tokens / context_window`), Git uncommitted file count, and recorded compaction count.
+- **Window & Desktop Integration**:
+  - Optional **Launch with Antigravity** (Windows background helper) and **Stay inside the Antigravity window** (follows Antigravity Desktop / IDE bounds and minimize/restore state).
+- **Native Antigravity Plugin (MCP + Lifecycle Hooks + Skill)**:
+  - Ships in `plugins/antigravity-maid-widget/` with `plugin.json`, `mcp_config.json`, `hooks.json` (`SessionStart`, `PreInvocation`, `PostInvocation`, `Stop`), and `skills/antigravity-maid/SKILL.md`.
+  - Loopback-only control server (`127.0.0.1` + per-session random Bearer token in `~/.antigravity-maid-widget/control.json`).
+- **Configurable Bubble Pages & Optional Companion Chat**:
+  - Reorder, hide, and star any bubble page as startup default via drag-and-drop (SortableJS) or keyboard.
+  - Includes the full 7-page Companion Chat & Memory manager (`chat-page.html`).
+
+## Quick Start
+
+Requires **Node.js 22+** (Windows or macOS).
+
+```bash
+git clone https://github.com/markhiromi9-cyber/antigravity-maid-widget.git
+cd antigravity-maid-widget
+npm install
+npm start
+```
+
+Preview with synthetic demo data:
+
+```bash
+npm run demo
+```
+
+On Windows, you can also double-click `start.cmd` after running `npm install`.
+
+### Install the Native Antigravity Plugin (MCP + Hooks)
+
+```bash
+npm run install:plugin
+```
+
+(Or double-click `install-plugin.cmd` on Windows.)
+
+This installs the bundle into `~/.gemini/config/plugins/antigravity-maid-widget/`, enabling:
+1. Instant turn-completion "duang!" notifications via `Stop` hook
+2. Real-time active conversation & workspace sync for the Conversation bubble page
+3. MCP tools `get_widget_status` and `control_widget` inside Antigravity
+
+To uninstall the plugin later:
+
+```bash
+node scripts/install-plugin.cjs --uninstall
+```
+
+## Controls & Shortcuts
+
+| Action | Control |
+| --- | --- |
+| Move | Drag the character or bubble |
+| Refresh | Click the bubble or refresh button |
+| Switch bubble page | Previous / next arrows |
+| Bounce / interact | Click the character or heart; press `Q` or `Space` while focused |
+| Settings | Gear icon, right-click, or tray menu |
+| Show / hide | `Ctrl+Alt+M` |
+| Bounce | `Ctrl+Alt+Q` |
+| Toggle click-through | `Ctrl+Alt+Shift+M` |
+
+## Testing & Building
+
+```bash
+npm test          # Run unit tests (antigravity data, conversation reader, hooks, MCP, library, settings)
+npm run probe     # Inspect live local Antigravity transcript telemetry in terminal
+npm run smoke     # Headless Electron smoke test for widget and settings UI
+npm run icons     # Re-render all PNG & Windows ICO sizes from assets/app-icon-master.png
+npm run build     # Package Windows x64 portable app into release/
+```
+
+## Privacy & Data Scope
+
+- All telemetry is read locally from `~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl` and `~/.antigravity-maid-widget/hook-state.json`.
+- Prompt text is never retained in usage totals; credentials and auth tokens are never read.
+- Settings, imported characters, and runtime control files live in `~/.antigravity-maid-widget` (override via `ANTIGRAVITY_MAID_HOME`).
+
+## Acknowledgements & License
+
+- Built as a 1:1 Antigravity adaptation of **[Feeesack/codex-maid-widget](https://github.com/Feeesack/codex-maid-widget)** (MIT License). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+- UI icons from [Hugeicons](https://github.com/hugeicons/hugeicons) (MIT), animations from [Motion](https://github.com/motiondivision/motion) (MIT), drag-sorting from [SortableJS](https://github.com/SortableJS/Sortable) (MIT), and audio samples from [Kenney](https://kenney.nl/assets/interface-sounds) (CC0).
+- See [ARTWORK_LICENSE.md](ARTWORK_LICENSE.md) for character artwork notes.
+- Community project, unaffiliated with Google.

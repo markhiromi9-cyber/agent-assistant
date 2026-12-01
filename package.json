@@ -1,0 +1,27 @@
+{
+  "name": "antigravity-maid-widget",
+  "version": "0.1.0",
+  "description": "Antigravity 女仆桌面挂件 · 透明悬浮、本地用量、对话状态与陪伴互动",
+  "main": "src/entry.cjs",
+  "private": true,
+  "license": "MIT",
+  "author": "Antigravity Maid Widget contributors",
+  "scripts": {
+    "start": "electron .",
+    "demo": "electron . --demo",
+    "test": "node --test test/*.test.cjs",
+    "smoke": "electron scripts/smoke.cjs",
+    "icons": "electron scripts/render-icons.cjs",
+    "sprites": "electron scripts/build-sprites.cjs",
+    "build": "node scripts/build.cjs",
+    "probe": "node scripts/probe-antigravity.cjs",
+    "install:plugin": "node scripts/install-plugin.cjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^44.7.2"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "3.8.1"
+  }
+}

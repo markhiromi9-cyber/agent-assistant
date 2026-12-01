@@ -1,0 +1,17 @@
+Antigravity Maid Widget
+Copyright (c) 2026 Antigravity Maid Widget contributors
+
+This project is a 1:1 port and adaptation for Google Antigravity based on:
+
+  Codex Maid Widget (https://github.com/Feeesack/codex-maid-widget)
+  Copyright (c) Codex Maid Widget contributors
+  Licensed under the MIT License (see LICENSE).
+
+Third-party bundled components (retained with their original notices):
+- Hugeicons free UI SVG subset (assets/ui/hugeicons/LICENSE.md) — MIT License
+- Motion DOM mini (src/vendor/motion/LICENSE.md) — MIT License
+- SortableJS (src/vendor/sortable/LICENSE) — MIT License
+- Kenney interface sound samples (assets/audio/Kenney-License.txt) — CC0 1.0
+- Visibility recovery module adapted from Yang-huai406/Codex-Whale-Public — MIT License
+
+This is an independent community project and is not affiliated with Google or OpenAI.

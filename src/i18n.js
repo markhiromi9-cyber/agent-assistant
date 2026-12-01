@@ -1,0 +1,155 @@
+(function (root, factory) {
+  'use strict';
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.MaidI18n = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
+  'use strict';
+  let locale = 'zh-CN';
+  const dictionary = Object.create(null);
+  const defaultPhrases = Object.freeze([
+    '脆皮已上线，但写代码还是要全力以赴喵～',
+    '星喵帮你盯着 Antigravity 呢，跑完就 duang 你！',
+    '写累了记得喝水，本喵的创可贴可不分你哦。',
+    '今日职业：Accept 按钮首席质检员。',
+    '说好让 Agent 干活，怎么我成监工了喵……',
+    '以前缺 token，现在缺觉，先去拉伸一下吧！',
+    '上下文太长记得 /compact，别把猫脑塞满啦。',
+    '下班啦。Antigravity 没跑完，明天再说！',
+    '嘘，Gemini 写完这页代码的事，先别告诉老板。',
+    '还不睡？睡前还得给 Antigravity 留作业是吧。',
+  ]);
+  function normalizeLocale(value) {
+    return typeof value === 'string' && /^en(?:[-_][a-z0-9]+)*$/i.test(value.trim()) ? 'en' : 'zh-CN';
+  }
+  function register(values) {
+    if (!values || typeof values !== 'object' || Array.isArray(values)) return;
+    for (const source of Object.keys(values)) if (typeof values[source] === 'string') dictionary[source] = values[source];
+  }
+  function t(source, params) {
+    if (source === null || source === undefined) return '';
+    const key = String(source);
+    const text = locale === 'en' && Object.hasOwn(dictionary, key) ? dictionary[key] : key;
+    return text.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) =>
+      params && Object.hasOwn(params, name) && params[name] !== undefined ? String(params[name] ?? '') : match);
+  }
+  function translateText(element, source) {
+    const value = t(source);
+    const nodes = Array.from(element.childNodes || []).filter(node => node.nodeType === 3 && node.nodeValue.trim());
+    if (nodes.length) {
+      nodes[0].nodeValue = value;
+      for (const node of nodes.slice(1)) node.nodeValue = '';
+    } else if (!(element.children?.length)) element.textContent = value;
+    else if (root.document?.createTextNode) element.appendChild(root.document.createTextNode(value));
+  }
+  function translateDocument(scope) {
+    const doc = root.document;
+    scope = scope || doc;
+    if (!scope) return;
+    const attributes = ['title', 'aria-label', 'placeholder', 'alt'];
+    const selector = '[data-i18n],' + attributes.map(name => '[data-i18n-' + name + ']').join(',');
+    const elements = Array.from(scope.querySelectorAll?.(selector) || []);
+    if (scope.matches?.(selector)) elements.unshift(scope);
+    for (const element of elements) {
+      if (element.hasAttribute?.('data-i18n')) translateText(element, element.getAttribute('data-i18n'));
+      for (const name of attributes) {
+        const source = element.getAttribute?.('data-i18n-' + name);
+        if (source !== null && source !== undefined) element.setAttribute(name, t(source));
+      }
+    }
+  }
+  function setLocale(value) {
+    locale = normalizeLocale(value);
+    if (root.document?.documentElement) root.document.documentElement.lang = locale;
+    translateDocument();
+    return locale;
+  }
+  function isDefaultPhrases(values) {
+    return Array.isArray(values) && values.length === defaultPhrases.length && values.every((value, index) => value === defaultPhrases[index]);
+  }
+  function characterName(character) {
+    return character?.builtIn && !character.nameCustomized ? t(character.name) : character?.name || '';
+  }
+  function accountLabel(account) {
+    const label = typeof account?.label === 'string' ? account.label : '';
+    if (locale !== 'en' || account?.userEdited === true || account?.labelSource === 'manual') return label;
+    if (!['fallback', 'nickname'].includes(account?.labelSource)) return label;
+    const nickname = typeof account.profileNickname === 'string' ? account.profileNickname.trim() : '';
+    const workspace = typeof account.workspaceName === 'string' ? account.workspaceName.trim() : '';
+    const source = typeof account.autoLabel === 'string' ? account.autoLabel : label;
+    const ordinal = /^昵称未读取 (\d+)/.exec(source)?.[1];
+    const name = nickname || (ordinal ? t('昵称未读取 {number}', { number: ordinal }) : t('昵称未读取'));
+    const scope = ['个人', '工作空间'].includes(account.scopeLabel) ? t(account.scopeLabel) : '';
+    return [name, workspace || scope].filter(Boolean).join(' · ');
+  }
+  register({
+    '显示女仆 · Ctrl+Alt+M': 'Show companion · Ctrl+Alt+M',
+    '刷新额度': 'Refresh usage', '切换形象': 'Change character', '设置': 'Settings',
+    '鼠标穿透 · Ctrl+Alt+Shift+M': 'Click-through · Ctrl+Alt+Shift+M',
+    '始终置顶': 'Always on top', '仅在 Antigravity 窗口内显示': 'Show only inside Antigravity',
+    '重置位置': 'Reset position', '隐藏挂件': 'Hide widget', '退出': 'Quit', '管理形象…': 'Manage characters…',
+    'Antigravity 女仆 · 设置': 'Antigravity Maid · Settings', 'Antigravity 女仆 · 用量与陪伴': 'Antigravity Maid · Usage & company',
+    'Antigravity 女仆启动失败': 'Antigravity Maid could not start',
+    '导入形象（可多选，推荐透明 PNG）': 'Import characters (multiple files; transparent PNG recommended)', '图片': 'Images',
+    '星喵-托腮': 'Starcat · Daydream', '星喵-脆皮': 'Starcat · Fragile',
+    '星喵-探头': 'Starcat · Peeking', '星喵-星夜': 'Starcat · Starlight',
+    '无效的外观预览参数': 'Invalid appearance preview settings.', '无效的底角预览参数': 'Invalid corner preview settings.',
+    '该形象不存在或图片已损坏，请重新导入。': 'This character is missing or its image is damaged. Please import it again.',
+    '请选择本地图片。': 'Please choose a local image.', '请选择小于 15 MB 的图片。': 'Please choose an image smaller than 15 MB.',
+    '无法读取这张图片，请重新导出后导入。': 'This image could not be read. Please export it again before importing.',
+    '图片尺寸过大，请先缩小图片后导入。': 'This image is too large. Please resize it before importing.',
+    '图片不存在或已移动。': 'The image is missing or has been moved.',
+    '暂时无法读取 Antigravity，请稍后刷新。': 'Antigravity could not be read. Please refresh in a moment.',
+    '未知操作': 'Unknown action.', '无效窗口': 'Invalid window.',
+    '无法读取这张图片，请选择有效的 PNG、WebP、GIF 或 JPEG。': 'This image could not be read. Please choose a valid PNG, WebP, GIF or JPEG.',
+    'Windows 登录启动项未启用，请在系统启动应用中开启 AntigravityMaidFollow。': 'Windows startup is disabled. Enable AntigravityMaidFollow in Startup apps.',
+    '后台启动助手未能就绪，请重新开启跟随开关；需保持 Windows 资源管理器运行。': 'The background helper is not ready. Turn “Launch with Antigravity” off and on again, and keep Windows Explorer running.',
+    '未能移除 Windows 登录启动项，请重新开启再关闭跟随开关。': 'The Windows startup entry could not be removed. Turn “Launch with Antigravity” on and off again.',
+    '未能保存自动跟随设置，请检查 Windows 启动项权限后重试。': 'Follow settings could not be saved. Check Windows startup permissions and try again.',
+    '形象名称须为 1–40 个字符，不能包含换行或控制字符。': 'Character names must contain 1–40 characters, without line breaks or control characters.',
+    '形象保存目录不安全，请检查 characters 文件夹。': 'The character storage folder is unsafe. Please check the characters folder.',
+    '形象库包含不安全的文件路径。': 'The character library contains an unsafe file path.', '形象文件超出保存目录。': 'The character file is outside its storage folder.',
+    '形象库索引无法读取，原索引和图片已保留。请先备份 characters 文件夹，再修复 library.json。': 'The character index could not be read. The original index and images have been preserved.',
+    '形象库索引路径不安全。': 'The character index path is unsafe.', '请选择本地图片文件。': 'Please choose a local image file.',
+    '支持 PNG、WebP、JPG 和 GIF 图片。': 'PNG, WebP, JPG and GIF images are supported.', '所选项目不是图片文件。': 'The selected item is not an image file.',
+    '单张图片不能超过 15 MB。': 'Each image must be 15 MB or smaller.',
+    '图片格式无效或与扩展名不符，请重新导出图片。': 'The image format is invalid or does not match its extension. Please export the image again.',
+    '无法解码图片，请重新导出图片。': 'The image could not be decoded. Please export the image again.',
+    '形象库最多保存 500 个导入形象。': 'The library can hold up to 500 imported characters.',
+    '图片不存在，或原文件已移动。': 'The image is missing or its original file has been moved.',
+    '无法读取图片或写入形象库，请检查文件权限。': 'The image could not be read or the library could not be written. Please check file permissions.',
+    '未知文件': 'Unknown file', '未找到该形象。': 'Character not found.', '内置形象不能删除，可以随时切换。': 'Built-in characters cannot be removed. You can switch characters at any time.',
+    '形象文件路径不安全，未删除任何文件。': 'The character file path is unsafe. No files were deleted.',
+    '账号记录文件不可用，已保留原文件。': 'The local profile record is unavailable. The original file has been preserved.',
+    '暂未发现 Antigravity 本地对话日志，请先打开 Antigravity 开始一轮对话。': 'No local Antigravity transcripts found yet. Open Antigravity and start a chat first.',
+    '暂时无法读取 Antigravity 本地数据，请稍后刷新。': 'Could not read local Antigravity data. Please refresh in a moment.',
+    '连接已关闭。': 'Connection closed.',
+    '无法读取设置，原文件已保留。请检查文件权限后重试。': 'Settings could not be read. The original file has been preserved.',
+    '无法备份损坏的设置，原文件尚未替换。请检查目录权限和磁盘空间后重试。': 'The damaged settings could not be backed up, so the original file has not been replaced.',
+    '当前对话工作区不可用': 'The current chat workspace is unavailable', '未找到 Git': 'Git not found', '当前工作区不是 Git 仓库': 'This workspace is not a Git repository',
+    'Git 查询超时，请重试': 'Git status timed out. Please try again', '工作区查询超时，请重试': 'Workspace lookup timed out. Please try again',
+    'Git 变更过多，暂时无法统计': 'There are too many Git changes to count right now', '暂时无法读取 Git 状态': 'Git status is temporarily unavailable',
+    '读取超时，请重试': 'Reading timed out. Please try again', '未识别当前对话，可手动选择': 'Current chat not detected. Select one manually',
+    '请先选择要查看的对话': 'Select a chat to inspect', '当前对话没有本地工作区': 'This chat has no local workspace',
+    '对话已切换，请再点一次': 'The chat changed. Please try again', '暂无所选对话的上下文数据': 'No context data is available for this chat yet',
+    '非 Git 工作区': 'Not a Git workspace', 'Git 读取超时，请重试': 'Reading Git status timed out. Please try again',
+    '暂时无法读取工作区 Git 状态': 'Workspace Git status is temporarily unavailable', '暂无所选对话的压缩记录': 'No compaction records are available for this chat yet',
+    '无法选择此本地聊天，请刷新后重试。': 'This local chat cannot be selected. Refresh and try again.',
+    '无法保存对话选择，请重试。': 'The chat selection could not be saved. Please try again.',
+    '无法选择此本地聊天，请刷新列表后重试。': 'This local chat cannot be selected. Refresh the list and try again.',
+    '工作区': 'Workspace', '未命名聊天': 'Untitled chat', '演示': 'Demo', '演示窗口': 'Demo pool',
+    '个人': 'Personal', '工作空间': 'Workspace', '未知范围': 'Unknown scope', '未知套餐': 'Local mode',
+    '昵称未读取': 'Profile', '昵称未读取 {number}': 'Profile {number}',
+    '脆皮已上线，但写代码还是要全力以赴喵～': 'Fragile mode online—still giving coding 100%, nya~',
+    '星喵帮你盯着 Antigravity 呢，跑完就 duang 你！': 'Starcat is watching Antigravity for you—I’ll duang when it finishes!',
+    '写累了记得喝水，本喵的创可贴可不分你哦。': 'Take a sip of water if you’re tired—my band-aid isn’t up for sharing!',
+    '今日职业：Accept 按钮首席质检员。': 'Today’s job: Chief Accept-Button Inspector.',
+    '说好让 Agent 干活，怎么我成监工了喵……': 'The agent was supposed to do the work. Why am I supervising, nya…',
+    '以前缺 token，现在缺觉，先去拉伸一下吧！': 'Used to run low on tokens, now running low on sleep—go stretch!',
+    '上下文太长记得 /compact，别把猫脑塞满啦。': 'Context getting long? Try /compact before my cat brain overflows!',
+    '下班啦。Antigravity 没跑完，明天再说！': 'Clocking out! Still running in Antigravity? Tomorrow’s problem!',
+    '嘘，Gemini 写完这页代码的事，先别告诉老板。': 'Shh… don’t tell the boss Gemini finished this page already.',
+    '还不睡？睡前还得给 Antigravity 留作业是吧。': 'Still awake? Leaving Antigravity some overnight homework?',
+  });
+  return Object.freeze({ normalizeLocale, setLocale, getLocale: () => locale, register, t, translateDocument, isDefaultPhrases, characterName, accountLabel });
+});

@@ -1,0 +1,12 @@
+<svg width="720" height="720" viewBox="0 0 720 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="ag-star" x1="88" y1="88" x2="632" y2="632" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b7ef5"/>
+      <stop offset="52%" stop-color="#6a58c8"/>
+      <stop offset="100%" stop-color="#d179c9"/>
+    </linearGradient>
+  </defs>
+  <path d="M360 72C378 218 502 342 648 360C502 378 378 502 360 648C342 502 218 378 72 360C218 342 342 218 360 72Z" fill="url(#ag-star)"/>
+  <circle cx="546" cy="174" r="36" fill="#d88fe0"/>
+  <circle cx="178" cy="542" r="24" fill="#8b7ef5" opacity="0.8"/>
+</svg>
