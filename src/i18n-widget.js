@@ -6,6 +6,7 @@
     'Antigravity 额度气泡': 'Antigravity usage bubble',
     '正在连接': 'Connecting', '额度': 'Quota', '剩余': 'left', '窗口读取中': 'Loading window', '额度读取中': 'Loading quota', '周额度 --': 'Weekly --', '重置': 'Reset', '待刷新': 'Refresh due',
     '当前窗口': 'Current', '周额度': 'Weekly', '{days}天额度': '{days}-day', '{hours}小时额度': '{hours}-hour', '无第二窗口': 'No second window',
+    '{label}（已校准）': '{label} (Calibrated)', '{label}（估算）': '{label} (Est.)',
     'TODAY · 今日用量': 'TODAY · TOKEN USAGE', 'THIS WEEK · 本周用量': 'THIS WEEK · TOKENS', 'LATEST TURN · 最近一轮': 'LATEST TURN · TOKENS',
     '等待用量数据': 'Waiting for usage data', '周一至今 · 等待用量数据': 'Since Monday · awaiting data', '完成对话后在这里查看': 'Your latest turn appears here',
     '选择对话': 'Choose a chat', '选择要查看的对话': 'Choose a chat to inspect', '自动识别当前对话': 'Auto-detect current chat',

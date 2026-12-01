@@ -21,6 +21,17 @@
 <label class="row"><span data-i18n="自动刷新">自动刷新</span><select id="refreshSeconds"><option value="30" data-i18n="30 秒">30 秒</option><option value="60" data-i18n="60 秒">60 秒</option><option value="120" data-i18n="2 分钟">2 分钟</option><option value="300" data-i18n="5 分钟">5 分钟</option><option value="600" data-i18n="10 分钟">10 分钟</option></select></label>
 <label class="row"><span><span class="i18n-label" data-i18n="跟随 Antigravity 桌面端">跟随 Antigravity 桌面端</span><small id="autostart-note" data-i18n="默认开启：打开客户端时启动，退出客户端后自动退出。Windows 可携版支持。">默认开启：打开客户端时启动，退出客户端后自动退出。Windows 可携版支持。</small></span><input id="followAntigravity" type="checkbox" role="switch"></label>
 </section>
+<section class="calibration-section">
+<h2><span class="i18n-label" data-i18n="额度校准">额度校准</span> <span>CALIBRATION</span></h2>
+<p class="hint" data-i18n="Antigravity 暂未开放公开配额 API，默认按本机对话日志估算。对照 Antigravity「Settings → Models &amp; Usage」填入当前真实剩余百分比，后续新消耗会自动扣减。">Antigravity 暂未开放公开配额 API，默认按本机对话日志估算。对照 Antigravity「Settings → Models &amp; Usage」填入当前真实剩余百分比，后续新消耗会自动扣减。</p>
+<div class="calibration-grid">
+<label><span data-i18n="5 小时剩余 (%)">5 小时剩余 (%)</span><input id="cal-primary" type="number" min="0" max="100" step="1" placeholder="如 65"></label>
+<label><span data-i18n="周剩余 (%)">周剩余 (%)</span><input id="cal-secondary" type="number" min="0" max="100" step="1" placeholder="选填，如 80"></label>
+<label><span data-i18n="距下次重置 (小时)">距下次重置 (小时)</span><input id="cal-reset-hours" type="number" min="0.1" max="5" step="0.1" placeholder="选填，如 3.5"></label>
+</div>
+<div class="calibration-actions"><button id="cal-apply" type="button" data-i18n="校准当前额度">校准当前额度</button><button id="cal-reset" type="button" class="secondary" data-i18n="恢复自动估算">恢复自动估算</button></div>
+<p id="cal-status" class="page-feedback" role="status" aria-live="polite" hidden></p>
+</section>
 </div>
 <div id="settings-panel-appearance" class="settings-panel" data-settings-category="appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" tabindex="0">
 <section class="characters-section" id="characters-section"><h2><span class="i18n-label" data-i18n="形象库">形象库</span> <span>CHARACTERS</span></h2>
@@ -72,7 +83,7 @@
 <p class="hint" data-i18n="开启后，桌宠气泡会追加聊天入口；完整记录和记忆仍在聊天面板中管理。">开启后，桌宠气泡会追加聊天入口；完整记录和记忆仍在聊天面板中管理。</p>
 <label class="row"><span><span class="i18n-label" data-i18n="开启桌宠聊天页">开启桌宠聊天页</span><small data-i18n="默认关闭，保留原有八页；开启后追加聊天页。">默认关闭，保留原有八页；开启后追加聊天页。</small></span><input id="chatPageEnabled" type="checkbox" role="switch"></label><button id="open-chat-manager" type="button" class="secondary" data-i18n="打开聊天与记忆面板">打开聊天与记忆面板</button>
 </section>
-<section><h2 data-i18n="聊天模型">聊天模型</h2><p class="hint" data-i18n="同一设备共用桌宠记忆；模型选择从下一次请求生效。">同一设备共用桌宠记忆；模型选择从下一次请求生效。</p><label class="row"><span data-i18n="模型">模型</span><select id="chat-config-model"></select></label><label class="row"><span data-i18n="推理强度">推理强度</span><select id="chat-config-effort"></select></label><button id="chat-config-refresh" type="button" data-i18n="读取可用模型">读取可用模型</button><button id="chat-config-save" type="button" data-i18n="保存模型设置">保存模型设置</button><p id="chat-config-status" role="status"></p></section>
+<section><h2 data-i18n="聊天模型">聊天模型</h2><p class="hint" data-i18n="同一设备共用桌宠记忆；模型选择从下一次请求生效。">同一设备共用桌宠记忆；模型选择从下一次请求生效。</p><label class="row"><span data-i18n="模型">模型</span><select id="chat-config-model"></select></label><label class="row"><span data-i18n="推理强度">推理强度</span><select id="chat-config-effort"></select></label><div class="chat-model-actions"><button id="chat-config-refresh" type="button" data-i18n="读取可用模型">读取可用模型</button><button id="chat-config-save" type="button" data-i18n="保存模型设置">保存模型设置</button></div><p id="chat-config-status" role="status"></p><hr class="settings-divider"><label class="row chat-apikey-row"><span><span class="i18n-label" data-i18n="Gemini API Key（可选）">Gemini API Key（可选）</span><small data-i18n="填入 Google AI Studio 密钥即可免装 agy CLI 直接与星喵聊天；仅保存在本机。">填入 Google AI Studio 密钥即可免装 agy CLI 直接与星喵聊天；仅保存在本机。</small></span><input id="chat-api-key" type="password" autocomplete="off" placeholder="AIza..."></label><div class="chat-model-actions"><button id="chat-api-key-save" type="button" data-i18n="保存密钥">保存密钥</button><button id="chat-api-key-clear" type="button" class="secondary" data-i18n="清除密钥">清除密钥</button></div><p id="chat-api-key-status" class="page-feedback" role="status" aria-live="polite" hidden></p><p class="hint" data-i18n="也可安装官方 Antigravity CLI（agy）免密钥聊天：irm https://antigravity.google/cli/install.ps1 | iex">也可安装官方 Antigravity CLI（agy）免密钥聊天：irm https://antigravity.google/cli/install.ps1 | iex</p></section>
 <section><h2><span class="i18n-label" data-i18n="想对你说的话">想对你说的话</span> <span>PERSONALITY</span></h2><p class="hint" data-i18n="每行一句。点击爱心或切换台词气泡时，依次出现。">每行一句。点击爱心或切换台词气泡时，依次出现。</p><textarea id="phrases" rows="4" maxlength="8000" aria-label="自定义台词" data-i18n-aria-label="自定义台词"></textarea><button id="save-phrases" data-i18n="保存台词">保存台词</button><span id="saved" role="status"></span></section>
 </div>
 <div id="settings-panel-interaction" class="settings-panel" data-settings-category="interaction" role="tabpanel" aria-labelledby="settings-tab-interaction" tabindex="0">

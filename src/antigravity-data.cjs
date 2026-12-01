@@ -227,9 +227,10 @@ class AntigravityUsageReader {
     let activeSurface = null;
 
     const pools = {
-      gemini: { fiveHourTokens: 0, oldestFiveHourMs: null, weeklyTokens: 0, active: false },
-      partner: { fiveHourTokens: 0, oldestFiveHourMs: null, weeklyTokens: 0, active: false },
+      gemini: { fiveHourTokens: 0, fiveHourWeightedTokens: 0, oldestFiveHourMs: null, weeklyTokens: 0, weeklyWeightedTokens: 0, events: [], active: false },
+      partner: { fiveHourTokens: 0, fiveHourWeightedTokens: 0, oldestFiveHourMs: null, weeklyTokens: 0, weeklyWeightedTokens: 0, events: [], active: false },
     };
+    const modelLastSeen = new Map();
 
     const weekCutoffMs = nowMs - 8 * 86400000;
 
@@ -263,13 +264,21 @@ class AntigravityUsageReader {
 
       for (const ev of state.recentEvents) {
         const pool = pools[ev.pool] || pools.gemini;
+        const weighted = Number.isFinite(ev.weightedTokens) ? ev.weightedTokens : ev.tokens;
+        if (ev.model) {
+          const prev = modelLastSeen.get(ev.model) || 0;
+          if (ev.ts > prev) modelLastSeen.set(ev.model, ev.ts);
+        }
         const evDate = dateKey(ev.ts, this.timeZone);
         if (evDate >= range.startDate && evDate <= range.endDate) {
           pool.weeklyTokens += ev.tokens;
+          pool.weeklyWeightedTokens += weighted;
           pool.active = true;
+          pool.events.push(ev);
         }
         if (ev.ts >= fiveHourCutoff && ev.ts <= nowMs + 60000) {
           pool.fiveHourTokens += ev.tokens;
+          pool.fiveHourWeightedTokens += weighted;
           pool.active = true;
           if (pool.oldestFiveHourMs === null || ev.ts < pool.oldestFiveHourMs) {
             pool.oldestFiveHourMs = ev.ts;
@@ -282,6 +291,10 @@ class AntigravityUsageReader {
       }
     }
 
+    const observedModels = [...modelLastSeen.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([model]) => model);
+
     return {
       today: observed && tokens !== null && turns !== null
         ? { tokens, turns, source: 'local', scope: 'device', date: today, complete }
@@ -292,6 +305,7 @@ class AntigravityUsageReader {
       lastTurn: lastTurn ? { ...lastTurn, scope: 'device' } : null,
       pools,
       latestModel,
+      observedModels,
       activeSurface,
       transcriptCount: discovered.length,
     };
@@ -344,8 +358,11 @@ class AntigravityUsageReader {
     if (entry.type !== 'PLANNER_RESPONSE') return;
 
     const input = tokenNumber(entry.input_tokens) ?? 0;
+    const cacheRead = tokenNumber(entry.cache_read_tokens) ?? 0;
     const output = tokenNumber(entry.output_tokens) ?? 0;
-    const stepTokens = safeSum(input, output);
+    const stepTokens = safeSum(safeSum(input, cacheRead), output);
+    // Weighted quota tokens reflect Gemini context-caching (~10% cache weight) and output (~4x weight)
+    const weightedTokens = input + Math.round(cacheRead * 0.1) + output * 4;
     const model = textOrNull(entry.model);
     if (model) state.latestModel = model;
     if (ts > state.latestEventMs) state.latestEventMs = ts;
@@ -359,7 +376,7 @@ class AntigravityUsageReader {
         state.activeTurn.outputTokens = safeSum(state.activeTurn.outputTokens, output) ?? state.activeTurn.outputTokens;
         if (model) state.activeTurn.model = model;
       }
-      state.recentEvents.push({ ts, tokens: stepTokens, pool: modelPoolFor(model), model });
+      state.recentEvents.push({ ts, tokens: stepTokens, weightedTokens, pool: modelPoolFor(model), model });
     }
 
     const hasToolCalls = Array.isArray(entry.tool_calls) && entry.tool_calls.length > 0;
@@ -454,30 +471,75 @@ class AntigravityDataSource {
     const weeklyBudget = Number.isFinite(settings?.weeklyTokenBudget) && settings.weeklyTokenBudget > 0
       ? settings.weeklyTokenBudget : DEFAULT_WEEKLY_BUDGET;
     const weeklyResetAt = nextMondayUnixSeconds(nowMs);
+    const cal = settings?.quotaCalibration && typeof settings.quotaCalibration === 'object' ? settings.quotaCalibration : null;
+    const nowSec = Math.floor(nowMs / 1000);
+    const range = weekRange(nowMs, this.local?.timeZone);
 
     const buildPool = (id, name, pool) => {
-      const primaryUsed = Math.min(100, Number(((pool.fiveHourTokens / fiveHourBudget) * 100).toFixed(1)));
-      const secondaryUsed = Math.min(100, Number(((pool.weeklyTokens / weeklyBudget) * 100).toFixed(1)));
-      const resetsAt = pool.oldestFiveHourMs !== null
+      const fiveHourWeight = Number.isFinite(pool.fiveHourWeightedTokens) ? pool.fiveHourWeightedTokens : pool.fiveHourTokens;
+      const weeklyWeight = Number.isFinite(pool.weeklyWeightedTokens) ? pool.weeklyWeightedTokens : pool.weeklyTokens;
+      let primaryUsed = Math.min(100, Number(((fiveHourWeight / fiveHourBudget) * 100).toFixed(1)));
+      let primaryRemaining = Math.max(0, Number((100 - primaryUsed).toFixed(1)));
+      let secondaryUsed = Math.min(100, Number(((weeklyWeight / weeklyBudget) * 100).toFixed(1)));
+      let secondaryRemaining = Math.max(0, Number((100 - secondaryUsed).toFixed(1)));
+      let resetsAt = pool.oldestFiveHourMs !== null
         ? Math.floor((pool.oldestFiveHourMs + FIVE_HOURS_MS) / 1000)
         : Math.floor((nowMs + FIVE_HOURS_MS) / 1000);
+      let calibrated = false;
+
+      // Apply user calibration baseline (from Antigravity Settings -> Models & Usage) on the primary Gemini pool.
+      if (id === 'gemini' && cal && Number.isFinite(cal.primaryRemainingPercent) && Number.isFinite(cal.calibratedAt)) {
+        const calResetAt = Number.isFinite(cal.resetsAt) && cal.resetsAt > 0
+          ? cal.resetsAt
+          : Math.floor((cal.calibratedAt + FIVE_HOURS_MS) / 1000);
+        const events = Array.isArray(pool.events) ? pool.events : [];
+        if (nowSec < calResetAt) {
+          const postCalPrimary = events
+            .filter(ev => ev.ts > cal.calibratedAt && ev.ts <= nowMs + 60000)
+            .reduce((sum, ev) => sum + (Number.isFinite(ev.weightedTokens) ? ev.weightedTokens : ev.tokens), 0);
+          const deltaPct = (postCalPrimary / fiveHourBudget) * 100;
+          primaryRemaining = Math.max(0, Math.min(100, Number((cal.primaryRemainingPercent - deltaPct).toFixed(1))));
+          primaryUsed = Number((100 - primaryRemaining).toFixed(1));
+          resetsAt = calResetAt;
+          calibrated = true;
+        } else {
+          // 5h window rolled over after calibrated reset: count only usage after reset
+          const postReset = events
+            .filter(ev => ev.ts >= calResetAt * 1000 && ev.ts >= nowMs - FIVE_HOURS_MS && ev.ts <= nowMs + 60000)
+            .reduce((sum, ev) => sum + (Number.isFinite(ev.weightedTokens) ? ev.weightedTokens : ev.tokens), 0);
+          primaryUsed = Math.min(100, Number(((postReset / fiveHourBudget) * 100).toFixed(1)));
+          primaryRemaining = Math.max(0, Number((100 - primaryUsed).toFixed(1)));
+        }
+
+        const calWeekDay = dateKey(cal.calibratedAt, this.local?.timeZone);
+        if (Number.isFinite(cal.secondaryRemainingPercent) && calWeekDay >= range.startDate && calWeekDay <= range.endDate) {
+          const postCalWeekly = events
+            .filter(ev => ev.ts > cal.calibratedAt && ev.ts <= nowMs + 60000)
+            .reduce((sum, ev) => sum + (Number.isFinite(ev.weightedTokens) ? ev.weightedTokens : ev.tokens), 0);
+          const deltaWeekPct = (postCalWeekly / weeklyBudget) * 100;
+          secondaryRemaining = Math.max(0, Math.min(100, Number((cal.secondaryRemainingPercent - deltaWeekPct).toFixed(1))));
+          secondaryUsed = Number((100 - secondaryRemaining).toFixed(1));
+        }
+      }
+
       return {
         id,
         name,
         primary: {
           usedPercent: primaryUsed,
-          remainingPercent: Math.max(0, Number((100 - primaryUsed).toFixed(1))),
+          remainingPercent: primaryRemaining,
           windowDurationMins: 300,
           resetsAt,
         },
         secondary: {
           usedPercent: secondaryUsed,
-          remainingPercent: Math.max(0, Number((100 - secondaryUsed).toFixed(1))),
+          remainingPercent: secondaryRemaining,
           windowDurationMins: 10080,
           resetsAt: weeklyResetAt,
         },
         credits: null,
-        estimated: true,
+        estimated: !calibrated,
+        calibrated,
       };
     };
 
@@ -518,6 +580,7 @@ class AntigravityDataSource {
       base.weekly = local.weekly || null;
       base.lastTurn = local.lastTurn || null;
       base.activeModel = textOrNull(hookState?.modelName) || local.latestModel || null;
+      base.observedModels = Array.isArray(local.observedModels) ? local.observedModels : [];
 
       // If Stop hook fired more recently than transcript flush, surface turn timestamp so "duang" triggers promptly.
       if (hookState?.lastStopAt && (!base.lastTurn || hookState.lastStopAt > base.lastTurn.timestamp)) {

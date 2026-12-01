@@ -39,13 +39,20 @@ function findAntigravityCli(explicitPath, { env = process.env, platform = proces
   if (platform === 'win32') {
     const local = environmentValue(env, 'LOCALAPPDATA', platform) || path.join(home, 'AppData', 'Local');
     candidates.push(
+      path.join(home, '.antigravity', 'bin', 'agy.exe'),
+      path.join(home, '.antigravity', 'bin', 'agy.cmd'),
+      path.join(local, 'antigravity', 'bin', 'agy.exe'),
+      path.join(local, 'antigravity', 'bin', 'agy.cmd'),
       path.join(local, 'Programs', 'Antigravity', 'bin', 'agy.exe'),
       path.join(local, 'Programs', 'Antigravity', 'bin', 'agy.cmd'),
       path.join(local, 'Programs', 'Antigravity', 'agy.exe'),
+      path.join(home, '.local', 'bin', 'agy.exe'),
       path.join(home, '.gemini', 'antigravity-cli', 'bin', 'agy.exe'),
+      path.join(home, '.gemini', 'antigravity', 'bin', 'agy.exe'),
     );
   } else {
     candidates.push(
+      path.join(home, '.antigravity', 'bin', 'agy'),
       '/usr/local/bin/agy',
       '/opt/homebrew/bin/agy',
       path.join(home, '.local', 'bin', 'agy'),

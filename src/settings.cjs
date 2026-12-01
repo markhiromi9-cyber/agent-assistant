@@ -8,8 +8,9 @@ const interactionSoundIds = new Set(interactionSounds.map(preset => preset.id));
 const DEFAULTS = Object.freeze({
   language: 'zh-CN',
   chatPageEnabled: false,
-  chatModel: 'gemini-2.5-pro',
+  chatModel: 'gemini-4-neon-xhigh',
   chatReasoningEffort: 'medium',
+  chatApiKey: '',
   sizeBaseline: 2,
   scale: 1,
   opacity: 1,
@@ -29,6 +30,7 @@ const DEFAULTS = Object.freeze({
   peekBottomPercent: 50,
   fiveHourTokenBudget: 10_000_000,
   weeklyTokenBudget: 50_000_000,
+  quotaCalibration: null,
   bucketId: '',
   mode: 'quota',
   characterPath: '',
@@ -61,6 +63,7 @@ function sanitize(input = {}) {
   s.chatPageEnabled = input.chatPageEnabled === true;
   if (typeof input.chatModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(input.chatModel)) s.chatModel = input.chatModel;
   if (['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(input.chatReasoningEffort)) s.chatReasoningEffort = input.chatReasoningEffort;
+  if (typeof input.chatApiKey === 'string') s.chatApiKey = input.chatApiKey.trim().slice(0, 256);
   for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'accountResetAlerts', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
     if (typeof input[key] === 'boolean') s[key] = input[key];
   }
@@ -72,6 +75,20 @@ function sanitize(input = {}) {
   s.autoHideSeconds = clamp(input.autoHideSeconds, 0, 300, DEFAULTS.autoHideSeconds);
   s.fiveHourTokenBudget = Math.round(clamp(input.fiveHourTokenBudget, 100_000, 1_000_000_000, DEFAULTS.fiveHourTokenBudget));
   s.weeklyTokenBudget = Math.round(clamp(input.weeklyTokenBudget, 500_000, 5_000_000_000, DEFAULTS.weeklyTokenBudget));
+  if (input.quotaCalibration && typeof input.quotaCalibration === 'object' && !Array.isArray(input.quotaCalibration)) {
+    const qc = input.quotaCalibration;
+    const primary = typeof qc.primaryRemainingPercent === 'number' && Number.isFinite(qc.primaryRemainingPercent)
+      ? Math.max(0, Math.min(100, Number(qc.primaryRemainingPercent.toFixed(1)))) : null;
+    const secondary = typeof qc.secondaryRemainingPercent === 'number' && Number.isFinite(qc.secondaryRemainingPercent)
+      ? Math.max(0, Math.min(100, Number(qc.secondaryRemainingPercent.toFixed(1)))) : null;
+    const resetsAt = typeof qc.resetsAt === 'number' && Number.isFinite(qc.resetsAt) && qc.resetsAt > 0
+      ? Math.floor(qc.resetsAt) : null;
+    const calibratedAt = typeof qc.calibratedAt === 'number' && Number.isFinite(qc.calibratedAt) && qc.calibratedAt > 0
+      ? Math.floor(qc.calibratedAt) : null;
+    if (primary !== null && calibratedAt !== null) {
+      s.quotaCalibration = { primaryRemainingPercent: primary, secondaryRemainingPercent: secondary, resetsAt, calibratedAt };
+    }
+  }
   if (typeof input.bucketId === 'string') s.bucketId = input.bucketId.slice(0, 100);
   if (MODES.includes(input.mode) || s.chatPageEnabled && input.mode === 'chat') s.mode = input.mode;
   s.bubblePageOrder = [...new Set((Array.isArray(input.bubblePageOrder) ? input.bubblePageOrder : []).filter(id => MODES.includes(id)))];

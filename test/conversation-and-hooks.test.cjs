@@ -27,7 +27,7 @@ test('ConversationReader, ActiveConversationDetector, and hook-notify work toget
   fs.mkdirSync(logsDir, { recursive: true });
   fs.writeFileSync(path.join(logsDir, 'transcript.jsonl'), [
     JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: '2026-12-01T03:41:50Z', content: '<USER_REQUEST>\n帮我做星喵挂件\n</USER_REQUEST>' }),
-    JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-01T03:42:00Z', model: 'gemini-4-neon-xhigh', input_tokens: 150000, output_tokens: 1200 }),
+    JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-01T03:42:00Z', model: 'gemini-4-neon-xhigh', input_tokens: 10000, cache_read_tokens: 140000, output_tokens: 1200 }),
     JSON.stringify({ step_index: 2, source: 'SYSTEM', type: 'CONTEXT_COMPACTION', status: 'DONE', created_at: '2026-12-01T03:43:00Z' }),
   ].join('\n') + '\n');
 
@@ -82,4 +82,27 @@ test('MCP server protocol responds cleanly and redacts secrets / custom labels',
   assert.equal(scrubbed.characterName, '星喵-托腮');
   assert.equal('token' in scrubbed, false);
   assert.equal(scrubbed.today.tokens, 1234);
+});
+
+test('ChatService listModels and configure succeed without agy CLI installed', async () => {
+  const { ChatService } = require('../src/chat-service.cjs');
+  const dataDir = makeTempDir('ag-chat-models-');
+  let saved = { chatModel: 'gemini-4-neon-xhigh', chatReasoningEffort: 'medium', chatApiKey: '' };
+  const service = new ChatService({
+    dataDir,
+    autoConnect: false,
+    getSettings: () => saved,
+    getObservedModels: () => ['gemini-4-neon-xhigh', 'gemini-custom-test'],
+    updateSettings: patch => { saved = { ...saved, ...patch }; },
+  });
+  const catalog = await service.listModels();
+  assert.ok(Array.isArray(catalog.models) && catalog.models.length >= 6);
+  assert.ok(catalog.models.some(m => m.id === 'gemini-custom-test'));
+  assert.ok(catalog.models.some(m => m.id === 'gemini-2.5-pro'));
+  const configured = await service.configure({ model: 'gemini-2.5-pro', reasoningEffort: 'high' });
+  assert.equal(configured.model, 'gemini-2.5-pro');
+  assert.equal(configured.reasoningEffort, 'high');
+  assert.equal(saved.chatModel, 'gemini-2.5-pro');
+  assert.equal(saved.chatReasoningEffort, 'high');
+  service.close();
 });

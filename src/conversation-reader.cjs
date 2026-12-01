@@ -300,8 +300,10 @@ class ConversationReader {
         try {
           const entry = JSON.parse(line);
           if (entry?.type !== 'PLANNER_RESPONSE') continue;
-          const usedTokens = entry.input_tokens;
-          if (!tokenNumber(usedTokens)) continue;
+          const inputTokens = tokenNumber(entry.input_tokens) ? entry.input_tokens : 0;
+          const cacheReadTokens = tokenNumber(entry.cache_read_tokens) ? entry.cache_read_tokens : 0;
+          const usedTokens = inputTokens + cacheReadTokens;
+          if (usedTokens <= 0) continue;
           const windowTokens = modelContextWindow(entry.model);
           const used = Math.min(usedTokens, windowTokens);
           return { status: 'ready', usedTokens: used, windowTokens, percent: (used / windowTokens) * 100 };

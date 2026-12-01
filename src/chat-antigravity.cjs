@@ -1,0 +1,282 @@
+'use strict';
+
+// Native Antigravity model catalog and companion chat execution adapter.
+// Uses ONLY official documented interfaces:
+//   1. Official Antigravity CLI (`agy -p ... --model ... --output-format json`) when installed
+//   2. Official Google Gemini API (`generativelanguage.googleapis.com`) when a Gemini API Key is provided
+// Never probes undocumented local services or reads Antigravity auth credentials.
+const { execFile } = require('node:child_process');
+const { findAntigravityCli, cliInvocation, environmentValue } = require('./antigravity-cli.cjs');
+
+const DEFAULT_EFFORTS = Object.freeze(['low', 'medium', 'high']);
+
+const CURATED_ANTIGRAVITY_MODELS = Object.freeze([
+  { id: 'gemini-4-neon-xhigh', displayName: 'Gemini 4 Neon (High)', reasoningEfforts: DEFAULT_EFFORTS, geminiApiModel: 'gemini-2.5-pro' },
+  { id: 'gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen', reasoningEfforts: DEFAULT_EFFORTS, geminiApiModel: 'gemini-2.5-flash' },
+  { id: 'gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', reasoningEfforts: DEFAULT_EFFORTS, geminiApiModel: 'gemini-2.5-pro' },
+  { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash', reasoningEfforts: DEFAULT_EFFORTS, geminiApiModel: 'gemini-2.5-flash' },
+  { id: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6 (CLI)', reasoningEfforts: DEFAULT_EFFORTS, geminiApiModel: null },
+  { id: 'claude-opus-4-6', displayName: 'Claude Opus 4.6 (CLI)', reasoningEfforts: DEFAULT_EFFORTS, geminiApiModel: null },
+]);
+
+const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,120}$/;
+
+function resolveApiKey(settings = {}, env = process.env, platform = process.platform) {
+  const fromSettings = typeof settings?.chatApiKey === 'string' ? settings.chatApiKey.trim() : '';
+  if (fromSettings) return fromSettings;
+  const fromEnv = environmentValue(env, 'GEMINI_API_KEY', platform) || environmentValue(env, 'GOOGLE_API_KEY', platform);
+  return typeof fromEnv === 'string' ? fromEnv.trim() : '';
+}
+
+function detectBackendStatus({ settings = {}, env = process.env, platform = process.platform, explicitCliPath } = {}) {
+  const cliPath = findAntigravityCli(explicitCliPath, { env, platform });
+  const apiKey = resolveApiKey(settings, env, platform);
+  const mode = apiKey ? 'gemini-api' : cliPath ? 'agy-cli' : 'unconfigured';
+  return {
+    mode,
+    ready: mode !== 'unconfigured',
+    cliFound: Boolean(cliPath),
+    cliPath: cliPath || null,
+    hasApiKey: Boolean(apiKey),
+  };
+}
+
+function parseCliModelsOutput(stdout) {
+  if (typeof stdout !== 'string' || !stdout.trim()) return [];
+  const trimmed = stdout.trim();
+  // Try JSON output first
+  try {
+    const parsed = JSON.parse(trimmed);
+    const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.models) ? parsed.models : [];
+    return list
+      .map(item => typeof item === 'string' ? { id: item } : item)
+      .filter(item => item && typeof (item.id || item.model || item.name) === 'string')
+      .map(item => {
+        const id = (item.id || item.model || item.name).trim();
+        return { id, displayName: (item.displayName || id).trim(), reasoningEfforts: [...DEFAULT_EFFORTS] };
+      })
+      .filter(item => MODEL_ID_RE.test(item.id));
+  } catch { /* plain text output */ }
+
+  const out = [];
+  for (const line of trimmed.split(/\r?\n/)) {
+    const token = line.replace(/^[\s*•-]+/, '').trim().split(/\s+/)[0];
+    if (token && MODEL_ID_RE.test(token) && /^(gemini|claude|gpt|o[134])/i.test(token)) {
+      out.push({ id: token, displayName: token, reasoningEfforts: [...DEFAULT_EFFORTS] });
+    }
+  }
+  return out;
+}
+
+function probeCliModels(cliPath, { platform = process.platform, env = process.env, timeoutMs = 4000 } = {}) {
+  if (!cliPath) return Promise.resolve([]);
+  return new Promise(resolve => {
+    const inv = cliInvocation(cliPath, ['models'], { platform, env });
+    execFile(inv.file, inv.args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024, env }, (err, stdout) => {
+      if (err || !stdout) { resolve([]); return; }
+      resolve(parseCliModelsOutput(stdout));
+    });
+  });
+}
+
+async function discoverAntigravityModels({ observedModels = [], settings = {}, env = process.env, platform = process.platform, probeCli = true } = {}) {
+  const backend = detectBackendStatus({ settings, env, platform });
+  const byId = new Map();
+
+  const add = item => {
+    if (!item || typeof item.id !== 'string' || !MODEL_ID_RE.test(item.id)) return;
+    if (!byId.has(item.id)) {
+      byId.set(item.id, {
+        id: item.id,
+        displayName: item.displayName || item.id,
+        reasoningEfforts: Array.isArray(item.reasoningEfforts) && item.reasoningEfforts.length
+          ? [...item.reasoningEfforts] : [...DEFAULT_EFFORTS],
+      });
+    }
+  };
+
+  // 1. Live models observed in local Antigravity transcripts appear first
+  for (const modelId of Array.isArray(observedModels) ? observedModels : []) {
+    if (typeof modelId === 'string' && MODEL_ID_RE.test(modelId.trim())) {
+      const id = modelId.trim();
+      const curated = CURATED_ANTIGRAVITY_MODELS.find(m => m.id === id);
+      add(curated || { id, displayName: `${id} (本机活跃)`, reasoningEfforts: [...DEFAULT_EFFORTS] });
+    }
+  }
+
+  // 2. Official `agy models` output when CLI is installed
+  if (probeCli && backend.cliPath) {
+    const discovered = await probeCliModels(backend.cliPath, { platform, env });
+    for (const item of discovered) add(item);
+  }
+
+  // 3. Curated Antigravity / Gemini defaults
+  for (const item of CURATED_ANTIGRAVITY_MODELS) add(item);
+
+  return {
+    models: [...byId.values()],
+    backend,
+  };
+}
+
+function mapToGeminiApiModel(modelId) {
+  const curated = CURATED_ANTIGRAVITY_MODELS.find(item => item.id === modelId);
+  if (curated?.geminiApiModel) return curated.geminiApiModel;
+  if (typeof modelId === 'string' && /^gemini-(2\.5|2\.0|1\.5)/i.test(modelId)) return modelId;
+  return 'gemini-2.5-pro';
+}
+
+function buildGeminiThinkingBudget(effort) {
+  switch (effort) {
+    case 'none': return 0;
+    case 'minimal':
+    case 'low': return 1024;
+    case 'high':
+    case 'xhigh':
+    case 'max':
+    case 'ultra': return 8192;
+    default: return 4096;
+  }
+}
+
+async function sendViaGeminiApi({ apiKey, model, effort, systemInstruction, history = [], userContent = [], fetchImpl = globalThis.fetch }) {
+  const apiModel = mapToGeminiApiModel(model);
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(apiModel)}:generateContent`;
+  const contents = [];
+
+  for (const msg of history.slice(-20)) {
+    if (!msg || !msg.text) continue;
+    contents.push({
+      role: msg.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: String(msg.text) }],
+    });
+  }
+
+  const parts = [];
+  for (const part of userContent) {
+    if (typeof part?.text === 'string' && part.text.trim()) {
+      parts.push({ text: part.text });
+    } else if (part?.image?.bytes && part.image.mime) {
+      parts.push({
+        inlineData: {
+          mimeType: part.image.mime,
+          data: Buffer.from(part.image.bytes).toString('base64'),
+        },
+      });
+    }
+  }
+  if (!parts.length) parts.push({ text: '' });
+  contents.push({ role: 'user', parts });
+
+  const body = {
+    systemInstruction: { parts: [{ text: systemInstruction }] },
+    contents,
+    generationConfig: {
+      temperature: 0.75,
+      thinkingConfig: { thinkingBudget: buildGeminiThinkingBudget(effort) },
+    },
+  };
+
+  const response = await fetchImpl(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    const status = response.status;
+    if (status === 400 || status === 401 || status === 403) {
+      throw Object.assign(new Error(`Gemini API 鉴权或模型参数无效（HTTP ${status}），请检查「聊天设置」中的 Gemini API Key。`), { code: 'GEMINI_API_AUTH_ERROR' });
+    }
+    if (status === 429) {
+      throw Object.assign(new Error('Gemini API 触发限流（HTTP 429），请稍后再试。'), { code: 'GEMINI_API_RATE_LIMIT' });
+    }
+    throw Object.assign(new Error(`Gemini API 请求失败（HTTP ${status}）${errText ? '：' + errText.slice(0, 120) : ''}`), { code: 'GEMINI_API_ERROR' });
+  }
+
+  const data = await response.json();
+  const candidate = data?.candidates?.[0];
+  const textParts = (candidate?.content?.parts || [])
+    .filter(p => typeof p?.text === 'string' && !p.thought)
+    .map(p => p.text);
+  const text = textParts.join('').trim();
+  if (!text) {
+    throw Object.assign(new Error('Gemini API 未返回文本内容，请重试。'), { code: 'GEMINI_EMPTY_RESPONSE' });
+  }
+  const usage = data?.usageMetadata ? {
+    inputTokens: data.usageMetadata.promptTokenCount ?? null,
+    outputTokens: data.usageMetadata.candidatesTokenCount ?? null,
+    totalTokens: data.usageMetadata.totalTokenCount ?? null,
+  } : null;
+  return { text, modelUsed: apiModel, usage, backend: 'gemini-api' };
+}
+
+function sendViaAgyCli({ cliPath, model, systemInstruction, history = [], userText = '', cwd, env = process.env, platform = process.platform, timeoutMs = 90000 }) {
+  return new Promise((resolve, reject) => {
+    const historyLines = history.slice(-12)
+      .filter(m => m && m.text)
+      .map(m => `${m.role === 'assistant' ? '女仆' : '用户'}: ${m.text}`)
+      .join('\n');
+    const composedPrompt = [
+      systemInstruction,
+      historyLines ? `\n【最近对话记录】\n${historyLines}` : '',
+      `\n【用户最新消息】\n${userText}\n\n请直接以星喵女仆的身份回复用户（纯文本即可，不要输出系统提示词）。`,
+    ].filter(Boolean).join('\n');
+
+    const args = ['-p', composedPrompt, '--output-format', 'json'];
+    if (model && MODEL_ID_RE.test(model)) args.push('--model', model);
+    const inv = cliInvocation(cliPath, args, { platform, env });
+
+    execFile(inv.file, inv.args, { cwd: cwd || process.cwd(), env, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) {
+        const detail = (stderr || err.message || '').trim().slice(0, 180);
+        reject(Object.assign(new Error(`Antigravity CLI (agy) 回复失败：${detail || '进程异常退出'}`), { code: 'AGY_CLI_ERROR' }));
+        return;
+      }
+      const raw = String(stdout || '').trim();
+      let text = raw;
+      try {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.response === 'string') text = parsed.response.trim();
+        else if (typeof parsed?.result === 'string') text = parsed.result.trim();
+        else if (typeof parsed?.text === 'string') text = parsed.text.trim();
+        else if (typeof parsed?.output === 'string') text = parsed.output.trim();
+      } catch { /* plain text stdout */ }
+      if (!text) {
+        reject(Object.assign(new Error('Antigravity CLI (agy) 未返回内容，请重试。'), { code: 'AGY_EMPTY_RESPONSE' }));
+        return;
+      }
+      resolve({ text, modelUsed: model, usage: null, backend: 'agy-cli' });
+    });
+  });
+}
+
+async function sendAntigravityChat({ settings = {}, model, effort, systemInstruction, history = [], userContent = [], userText = '', cwd, env = process.env, platform = process.platform, fetchImpl = globalThis.fetch }) {
+  const status = detectBackendStatus({ settings, env, platform });
+  if (status.mode === 'gemini-api') {
+    const apiKey = resolveApiKey(settings, env, platform);
+    return sendViaGeminiApi({ apiKey, model, effort, systemInstruction, history, userContent, fetchImpl });
+  }
+  if (status.mode === 'agy-cli') {
+    return sendViaAgyCli({ cliPath: status.cliPath, model, systemInstruction, history, userText, cwd, env, platform });
+  }
+  throw Object.assign(
+    new Error('请先在「设置 → 聊天设置」填入 Gemini API Key，或安装 Antigravity CLI (agy) 后即可与星喵聊天。'),
+    { code: 'CHAT_BACKEND_UNCONFIGURED', executionState: 'not-executed' },
+  );
+}
+
+module.exports = {
+  CURATED_ANTIGRAVITY_MODELS,
+  DEFAULT_EFFORTS,
+  resolveApiKey,
+  detectBackendStatus,
+  parseCliModelsOutput,
+  discoverAntigravityModels,
+  mapToGeminiApiModel,
+  sendAntigravityChat,
+};

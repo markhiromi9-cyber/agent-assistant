@@ -66,8 +66,18 @@ app.whenReady().then(async () => {
   ipcMain.handle('inspect-conversation', () => ({ status: 'unavailable' }));
   ipcMain.handle('list-accounts', () => demoState.accountManagement);
   ipcMain.handle('action', () => {});
+  const { CURATED_ANTIGRAVITY_MODELS } = require('../src/chat-antigravity.cjs');
   ipcMain.handle('chat-state', () => ({ connected: false, project: null, models: [] }));
-  ipcMain.handle('chat-models', () => []);
+  ipcMain.handle('chat-models', () => ({
+    models: CURATED_ANTIGRAVITY_MODELS.map(m => ({ id: m.id, displayName: m.displayName, reasoningEfforts: [...m.reasoningEfforts] })),
+    selectedModel: demoState.settings.chatModel,
+    selectedReasoningEffort: demoState.settings.chatReasoningEffort,
+    backend: { mode: 'unconfigured', ready: false, cliFound: false, hasApiKey: false },
+  }));
+  ipcMain.handle('chat-configure', (_e, sel) => {
+    demoState.settings = sanitize({ ...demoState.settings, chatModel: sel.model, chatReasoningEffort: sel.reasoningEffort });
+    return { ...sel, applies: 'next-request' };
+  });
   ipcMain.handle('widget-input-active', () => true);
   ipcMain.on('pointer-region', () => {});
 
@@ -146,8 +156,10 @@ app.whenReady().then(async () => {
     charCards: document.querySelectorAll('.character-card').length,
     pageCards: document.querySelectorAll('.bubble-page-card').length,
     statusText: document.getElementById('status-text').textContent,
+    chatModelCount: document.getElementById('chat-config-model')?.options?.length || 0,
+    hasCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 4 || settingsCheck.pageCards !== 8) {
+  if (settingsCheck.charCards !== 4 || settingsCheck.pageCards !== 8 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {

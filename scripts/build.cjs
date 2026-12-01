@@ -42,6 +42,7 @@ async function build({ out } = {}) {
       FileDescription: 'Antigravity 女仆桌面挂件',
     },
   });
+  fs.copyFileSync(path.join(root, 'assets', 'app-icon.ico'), path.join(output[0], 'app-icon.ico'));
   console.log(`Built portable app v${pkg.version}: ${output[0]}`);
 }
 

@@ -392,6 +392,12 @@ function updateSettings(patch) {
   i18n.setLocale(settings.language);
   if (appearanceOrigin) applyAppearanceGeometry(appearanceOrigin);
   applyWindowSettings(); schedule(); resetForecastSource?.setEnabled(!settings.bubbleHiddenPages?.includes('resetForecast')); broadcast();
+  if (Object.hasOwn(safe, 'quotaCalibration') || Object.hasOwn(safe, 'fiveHourTokenBudget') || Object.hasOwn(safe, 'weeklyTokenBudget')) {
+    void refresh();
+  }
+  if (Object.hasOwn(safe, 'chatApiKey') && chatService) {
+    void chatService.listModels().catch(() => {});
+  }
   return state();
 }
 function updateTray() {
@@ -543,7 +549,12 @@ function openSettings() {
 function companionChat() {
   i18n.register(require('./i18n-chat.js'));
   if (!chatService) {
-    chatService = new (require('./chat-service.cjs').ChatService)({ dataDir, autoConnect: true, getSettings: () => settings, updateSettings: patch => updateSettings(patch) });
+    chatService = new (require('./chat-service.cjs').ChatService)({
+      dataDir, autoConnect: true,
+      getSettings: () => settings,
+      getObservedModels: () => snapshot?.observedModels || [],
+      updateSettings: patch => updateSettings(patch),
+    });
     chatService.on('state', value => {
       for (const win of [widget, chatWindow]) if (win && !win.isDestroyed()) win.webContents.send('chat-state', value);
     });

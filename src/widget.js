@@ -760,7 +760,8 @@ function render(value) {
   const data = value.snapshot, bucket = selectedBucket(), p = bucket?.primary, s = bucket?.secondary;
   roll(p?.remainingPercent);
   $('primary-bar').style.width = (Number.isFinite(p?.remainingPercent) ? p.remainingPercent : 0)+'%';
-  $('primary-label').textContent = windowName(p?.windowDurationMins);
+  const basePrimaryLabel = windowName(p?.windowDurationMins);
+  $('primary-label').textContent = bucket?.calibrated ? t('{label}（已校准）', { label: basePrimaryLabel }) : bucket?.estimated ? t('{label}（估算）', { label: basePrimaryLabel }) : basePrimaryLabel;
   $('secondary').textContent = s ? `${windowName(s.windowDurationMins)} ${s.remainingPercent ?? '--'}%` : t('无第二窗口');
   $('bubble').classList.toggle('warning', Number.isFinite(p?.remainingPercent) && p.remainingPercent < 20);
   const disconnected = !p || !!data.stale || !['live','demo','partial'].includes(data.status);

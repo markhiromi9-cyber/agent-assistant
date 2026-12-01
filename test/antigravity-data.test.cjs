@@ -100,3 +100,39 @@ test('AntigravityDataSource produces live snapshot and respects external quota-s
   assert.equal(overridden.account.planType, 'Pro');
   source.close();
 });
+
+test('AntigravityDataSource applies user quotaCalibration and deducts post-calibration weighted usage', async () => {
+  const root = makeTempDir('ag-maid-cal-');
+  const dataDir = makeTempDir('ag-maid-cal-data-');
+  const calibratedAt = Date.parse('2026-12-01T09:00:00Z');
+  const now = new Date('2026-12-01T10:00:00Z');
+  const resetsAt = Math.floor(Date.parse('2026-12-01T12:00:00Z') / 1000);
+  writeTranscript(root, 'conv-cal', [
+    { step_index: 0, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-01T08:30:00Z', model: 'gemini-4-neon-xhigh', input_tokens: 500000, cache_read_tokens: 500000, output_tokens: 10000 },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-01T09:30:00Z', model: 'gemini-4-neon-xhigh', input_tokens: 500000, cache_read_tokens: 1000000, output_tokens: 100000 },
+  ]);
+  // Post-calibration weighted tokens: 500k + 100k (10% of 1M cache) + 400k (4x 100k out) = 1,000,000 => 10% of 10M budget
+  const source = new AntigravityDataSource({
+    antigravityHome: root,
+    dataDir,
+    now: () => now,
+    getSettings: () => ({
+      fiveHourTokenBudget: 10_000_000,
+      weeklyTokenBudget: 50_000_000,
+      quotaCalibration: {
+        primaryRemainingPercent: 60,
+        secondaryRemainingPercent: 80,
+        resetsAt,
+        calibratedAt,
+      },
+    }),
+  });
+  const snap = await source.read();
+  assert.equal(snap.status, 'live');
+  assert.equal(snap.buckets[0].calibrated, true);
+  assert.equal(snap.buckets[0].primary.remainingPercent, 50);
+  assert.equal(snap.buckets[0].primary.resetsAt, resetsAt);
+  assert.equal(snap.buckets[0].secondary.remainingPercent, 78);
+  assert.deepEqual(snap.observedModels, ['gemini-4-neon-xhigh']);
+  source.close();
+});

@@ -601,7 +601,89 @@ function render(value) {
   $('data-detail').textContent=value.snapshot.account?.planType ? t('当前来源：{plan} · 数据来自本机 Antigravity 日志与 Hook', {plan:t(value.snapshot.account.planType)}) : t('用量与窗口状态来自本机 Antigravity 日志；无需填写 API 密钥。');
   $('demo-note').textContent=value.demo?t('· 当前为演示模式'):'';
   $('autostart-note').textContent=t(value.followError || (value.followSupported === false ? 'Windows 可携版支持自动跟随，演示或源码模式不修改系统启动项。' : '打开客户端时启动，退出客户端后自动退出；启动助手在后台等待下次打开。'));
+  renderCalibration(value.settings);
+  renderChatApiKey(value.settings);
 }
+function renderCalibration(s) {
+  if (!$('cal-primary')) return;
+  const cal = s?.quotaCalibration;
+  const status = $('cal-status');
+  if (cal && Number.isFinite(cal.primaryRemainingPercent)) {
+    if (!$('cal-primary').matches(':focus') && !$('cal-primary').value) $('cal-primary').value = String(cal.primaryRemainingPercent);
+    if (!$('cal-secondary').matches(':focus') && !$('cal-secondary').value && Number.isFinite(cal.secondaryRemainingPercent)) $('cal-secondary').value = String(cal.secondaryRemainingPercent);
+    const when = Number.isFinite(cal.calibratedAt) ? new Date(cal.calibratedAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : '';
+    status.textContent = t('已于 {time} 校准（5h 基准 {p}%）；新对话消耗会自动平滑扣减。', { time: when, p: cal.primaryRemainingPercent });
+    status.hidden = false;
+  } else {
+    status.textContent = t('当前为自动估算模式，可随时对照 Antigravity 客户端校准。');
+    status.hidden = false;
+  }
+}
+function renderChatApiKey(s) {
+  if (!$('chat-api-key')) return;
+  const hasKey = typeof s?.chatApiKey === 'string' && s.chatApiKey.trim().length > 0;
+  const status = $('chat-api-key-status');
+  $('chat-api-key').placeholder = hasKey ? t('已保存本机密钥（留空不改动，输入新密钥可覆盖）') : 'AIza...';
+  status.textContent = t(hasKey ? '已保存 Gemini API Key（本机加密存储），可直接与星喵对话。' : '未填写 Gemini API Key（如已安装 agy CLI 也可免密钥聊天）。');
+  status.hidden = false;
+}
+if ($('cal-apply')) $('cal-apply').addEventListener('click', async () => {
+  const rawPrimary = $('cal-primary').value.trim();
+  const primary = Number(rawPrimary);
+  if (rawPrimary === '' || !Number.isFinite(primary) || primary < 0 || primary > 100) {
+    $('cal-status').textContent = t('请输入 0–100 之间的 5 小时剩余百分比。');
+    $('cal-status').hidden = false;
+    return;
+  }
+  const rawSecondary = $('cal-secondary').value.trim();
+  const secondary = rawSecondary !== '' && Number.isFinite(Number(rawSecondary)) ? Math.max(0, Math.min(100, Number(rawSecondary))) : null;
+  const rawHours = $('cal-reset-hours').value.trim();
+  const hours = rawHours !== '' && Number.isFinite(Number(rawHours)) && Number(rawHours) > 0 ? Math.min(5, Number(rawHours)) : null;
+  const nowMs = Date.now();
+  const resetsAt = hours !== null ? Math.floor((nowMs + hours * 3600 * 1000) / 1000) : null;
+  const value = await window.maid.setSettings({
+    quotaCalibration: {
+      primaryRemainingPercent: Number(primary.toFixed(1)),
+      secondaryRemainingPercent: secondary !== null ? Number(secondary.toFixed(1)) : null,
+      resetsAt,
+      calibratedAt: nowMs,
+    },
+  });
+  render(value);
+  $('cal-status').textContent = t('校准已生效！气泡已更新为 {p}% 剩余。', { p: Number(primary.toFixed(1)) });
+  $('cal-status').hidden = false;
+});
+if ($('cal-reset')) $('cal-reset').addEventListener('click', async () => {
+  $('cal-primary').value = '';
+  $('cal-secondary').value = '';
+  $('cal-reset-hours').value = '';
+  const value = await window.maid.setSettings({ quotaCalibration: null });
+  render(value);
+  $('cal-status').textContent = t('已恢复本机自动估算模式。');
+  $('cal-status').hidden = false;
+});
+if ($('chat-api-key-save')) $('chat-api-key-save').addEventListener('click', async () => {
+  const key = $('chat-api-key').value.trim();
+  if (!key) {
+    $('chat-api-key-status').textContent = t('请先输入有效的 Gemini API Key。');
+    $('chat-api-key-status').hidden = false;
+    return;
+  }
+  const value = await window.maid.setSettings({ chatApiKey: key });
+  $('chat-api-key').value = '';
+  render(value);
+  void chatModels?.load();
+  $('chat-api-key-status').textContent = t('Gemini API Key 已保存，现在可以在桌宠聊天里直接和星喵对话啦！');
+  $('chat-api-key-status').hidden = false;
+});
+if ($('chat-api-key-clear')) $('chat-api-key-clear').addEventListener('click', async () => {
+  $('chat-api-key').value = '';
+  const value = await window.maid.setSettings({ chatApiKey: '' });
+  render(value);
+  void chatModels?.load();
+  $('chat-api-key-status').textContent = t('已清除本机保存的 Gemini API Key。');
+  $('chat-api-key-status').hidden = false;
+});
 if ($('language')) $('language').addEventListener('change', async () => {
   if (!current || languageSaving) return;
   const previous = current.settings.language || 'zh-CN', next = $('language').value;
@@ -652,4 +734,4 @@ setupInteractionSounds();
 setupCornerPeek();
 setupBubblePages();
 setupSettingsCategories();
-window.maid.onState(render);window.maid.getState().then(render);
+window.maid.onState(render);window.maid.getState().then(value => { render(value); void chatModels?.load(); });
