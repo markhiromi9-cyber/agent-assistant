@@ -8,15 +8,15 @@
 
 ## 界面预览
 
-| 5 小时滑动窗口与星喵女仆 | 女仆台词气泡 | 设置与 4 套内置星喵形象库 |
+| 5 小时滑动窗口与星喵女仆 | 女仆台词气泡 | 设置与星喵形象库 |
 | --- | --- | --- |
 | [<img src="docs/screenshots/widget-quota.png" width="240" alt="星喵女仆额度气泡">](docs/screenshots/widget-quota.png) | [<img src="docs/screenshots/widget-phrase.png" width="240" alt="星喵女仆台词气泡">](docs/screenshots/widget-phrase.png) | [<img src="docs/screenshots/settings-appearance.png" width="260" alt="外观与形象库设置页">](docs/screenshots/settings-appearance.png) |
 
 ## 核心功能
 
 - **1:1 复刻桌宠交互体验**：透明悬浮、持续呼吸动效、按下/抬起分离弹跳与 5 种音效、跨屏中线自动镜像翻转、底角吸附、底角藏入只露头部（底边/侧边深度独立可调）、始终置顶、鼠标穿透、大小/不透明度实时拖动预览、简体中文 / English 双语界面。
-- **专属星喵女仆形象库 + 自动取色主题**：
-  - 内置 4 套配套透明底星喵形象：`星喵-托腮`（默认）、`星喵-脆皮`、`星喵-探头`、`星喵-星夜`。
+- **专属「星喵-脆皮」形象 + 自定义形象库**：
+  - 内置专属去背透明底 **星喵-脆皮** 形象与配套圆角应用图标、莓果星光气泡配色。
   - 支持多选导入本地 PNG / WebP / GIF / JPG 形象，重命名与删除，并自动提取主色调匹配气泡配色。
 - **真实读取 Antigravity 本地日志用量**：
   - 增量扫描 `~/.gemini/antigravity/brain`、`~/.gemini/antigravity-ide/brain`、`~/.gemini/antigravity-cli/brain` 下的 `transcript.jsonl`，只统计数值型 token 字段，不留存对话正文。

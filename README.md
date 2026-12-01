@@ -10,17 +10,14 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 
 | Usage Window & Starcat Maid | Maid's Note Bubble | Settings & Character Library |
 | --- | --- | --- |
-| [<img src="docs/screenshots/widget-quota.png" width="240" alt="Starcat Maid desktop widget showing 5h rolling window">](docs/screenshots/widget-quota.png) | [<img src="docs/screenshots/widget-phrase.png" width="240" alt="Starcat Maid custom phrase bubble">](docs/screenshots/widget-phrase.png) | [<img src="docs/screenshots/settings-appearance.png" width="260" alt="Settings window with 4 built-in Starcat poses">](docs/screenshots/settings-appearance.png) |
+| [<img src="docs/screenshots/widget-quota.png" width="240" alt="Starcat Maid desktop widget showing 5h rolling window">](docs/screenshots/widget-quota.png) | [<img src="docs/screenshots/widget-phrase.png" width="240" alt="Starcat Maid custom phrase bubble">](docs/screenshots/widget-phrase.png) | [<img src="docs/screenshots/settings-appearance.png" width="260" alt="Settings window with Starcat Fragile character library">](docs/screenshots/settings-appearance.png) |
 
 ## Features
 
 - **1:1 Desktop Companion Experience**: Transparent floating window with continuous breathing, paired press/release bounce animations, five selectable interaction sound presets, screen-midpoint mirror flipping, bottom-corner snapping, optional bottom-corner head peeking (independent bottom/side sliders), always-on-top, click-through, live opacity & scale previews, and bilingual (**简体中文 / English**) UI.
-- **4 Built-in Starcat Poses + Custom Character Library**:
-  - `星喵-托腮` (*Starcat · Daydream*, default)
-  - `星喵-脆皮` (*Starcat · Fragile*)
-  - `星喵-探头` (*Starcat · Peeking*)
-  - `星喵-星夜` (*Starcat · Starlight*)
-  - Automatic bubble palette matching per character (including pixel-color extraction for imported PNG/WebP/GIF/JPG characters!).
+- **Starcat Fragile Avatar + Custom Character Library**:
+  - Built-in transparent **星喵-脆皮** (*Starcat · Fragile*) sprite with matching pastel lavender-berry bubble palette and multi-size app/tray icons.
+  - Supports multi-file import of custom PNG/WebP/GIF/JPG characters with automatic pixel-color theme matching.
 - **Real Local Antigravity Telemetry**:
   - Incrementally reads local transcripts across `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-ide/brain`, and `~/.gemini/antigravity-cli/brain` (discarding message content; counting numeric token metadata only).
   - Tracks **5-hour rolling window** & **weekly** usage pools (Gemini pool + partner model pool), **today**, **this week** (Monday–today), and **latest completed turn** token totals.

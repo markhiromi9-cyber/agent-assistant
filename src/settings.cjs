@@ -34,7 +34,7 @@ const DEFAULTS = Object.freeze({
   bucketId: '',
   mode: 'quota',
   characterPath: '',
-  activeCharacterId: 'starcat-cheek',
+  activeCharacterId: 'starcat-fragile',
   position: null,
   mirror: false,
   phrases: [

@@ -17,8 +17,8 @@ async function build({ out } = {}) {
   const { packager } = await import('@electron/packager');
   const root = path.join(__dirname, '..');
   const pkg = require('../package.json');
-  if (!fs.existsSync(path.join(root, 'assets', 'characters', 'starcat-cheek.png'))) {
-    throw new Error('缺少 assets/characters/starcat-cheek.png 角色素材');
+  if (!fs.existsSync(path.join(root, 'assets', 'characters', 'starcat-fragile.png'))) {
+    throw new Error('缺少 assets/characters/starcat-fragile.png 角色素材');
   }
   for (const file of runtimeFiles) {
     if (!fs.statSync(path.join(root, file)).isFile()) throw new Error(`Missing runtime file: ${file}`);

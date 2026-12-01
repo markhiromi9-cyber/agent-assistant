@@ -10,10 +10,7 @@ const { StringDecoder } = require('node:string_decoder');
 
 const ACTIONS = ['show', 'hide', 'refresh', 'bounce', 'settings'];
 const CHARACTER_NAMES = new Map([
-  ['starcat-cheek', '星喵-托腮'],
   ['starcat-fragile', '星喵-脆皮'],
-  ['starcat-peek', '星喵-探头'],
-  ['starcat-starlight', '星喵-星夜'],
 ]);
 const MAX_BYTES = 1024 * 1024;
 const TOOLS = [

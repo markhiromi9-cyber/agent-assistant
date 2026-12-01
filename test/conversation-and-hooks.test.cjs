@@ -74,12 +74,12 @@ test('MCP server protocol responds cleanly and redacts secrets / custom labels',
   assert.deepEqual(tools.result.tools.map(t => t.name), ['get_widget_status', 'control_widget']);
 
   const scrubbed = safeValue({
-    activeCharacterId: 'starcat-cheek',
+    activeCharacterId: 'starcat-fragile',
     characterName: 'Private Filename',
     token: 'secret-token',
     today: { tokens: 1234 },
   });
-  assert.equal(scrubbed.characterName, '星喵-托腮');
+  assert.equal(scrubbed.characterName, '星喵-脆皮');
   assert.equal('token' in scrubbed, false);
   assert.equal(scrubbed.today.tokens, 1234);
 });

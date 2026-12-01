@@ -11,10 +11,7 @@ const MAX_CHARACTERS = 500;
 const EXTENSIONS = new Set(['.png', '.webp', '.jpg', '.jpeg', '.gif']);
 const CUSTOM_ID = /^custom-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const BUILT_INS = Object.freeze([
-  { id: 'starcat-cheek', name: '星喵-托腮', file: 'characters/starcat-cheek.png' },
   { id: 'starcat-fragile', name: '星喵-脆皮', file: 'characters/starcat-fragile.png' },
-  { id: 'starcat-peek', name: '星喵-探头', file: 'characters/starcat-peek.png' },
-  { id: 'starcat-starlight', name: '星喵-星夜', file: 'maid.png' },
 ]);
 
 function libraryError(code, message, cause) {
@@ -62,7 +59,7 @@ class CharacterLibrary {
     this.assetRoot = path.resolve(assetRoot);
     this.directory = path.join(this.dataDir, 'characters');
     this.manifestPath = path.join(this.directory, 'library.json');
-    this.defaultId = 'starcat-cheek';
+    this.defaultId = 'starcat-fragile';
     this.validateImage = validateImage;
     fs.mkdirSync(this.dataDir, { recursive: true });
     fs.mkdirSync(this.directory, { recursive: true });
@@ -120,7 +117,8 @@ class CharacterLibrary {
       });
       const overrides = Object.create(null);
       for (const [id, name] of Object.entries(input.nameOverrides || {})) {
-        if (!BUILT_INS.some(entry => entry.id === id) || !validName(name)) throw new Error('Invalid built-in name override.');
+        if (!BUILT_INS.some(entry => entry.id === id)) continue;
+        if (!validName(name)) throw new Error('Invalid built-in name override.');
         overrides[id] = name.trim();
       }
       this.characters = records;

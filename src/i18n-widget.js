@@ -18,7 +18,7 @@
     '本机记录推算 · 历史账号需登录确认': 'Local 5-hour rolling window records',
     '气泡翻页': 'Bubble pages', '上一页': 'Previous page', '下一页': 'Next page',
     '拖动女仆，点击弹跳，右键打开设置': 'Drag to move, click to bounce, right-click for settings',
-    '星喵-托腮 Antigravity 女仆': 'Starcat · Daydream · Antigravity Maid',
+    '星喵-脆皮 Antigravity 女仆': 'Starcat · Fragile · Antigravity Maid',
     '挂件操作': 'Widget controls', '刷新额度': 'Refresh usage', '互动／换句台词': 'Interact / next phrase', '打开设置': 'Open settings',
     '隐藏（托盘可恢复）': 'Hide (restore from tray)', '演示数据': 'Demo data', '桌面女仆形象': 'Desktop maid character',
     '对话状态': 'Chat status', '账号管理': 'Profiles', '今日': 'Today', '本周': 'This week', '用量': 'Usage', '女仆': 'Maid', '内容': 'Content',

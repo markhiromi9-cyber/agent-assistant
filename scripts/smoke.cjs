@@ -21,10 +21,10 @@ app.whenReady().then(async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-maid-smoke-data-'));
   const lib = new CharacterLibrary({ dataDir, assetRoot: path.join(root, 'assets') });
   const characters = lib.list();
-  if (characters.length !== 4 || !characters.every(c => c.available)) {
-    throw new Error('Expected 4 available built-in Starcat characters, got: ' + JSON.stringify(characters));
+  if (characters.length !== 1 || !characters.every(c => c.available)) {
+    throw new Error('Expected 1 available built-in Starcat character, got: ' + JSON.stringify(characters));
   }
-  const active = lib.get('starcat-cheek');
+  const active = lib.get('starcat-fragile');
   const demoState = {
     settings: sanitize({ mode: 'quota', autoHideSeconds: 0, showBubble: true }),
     settingsRevision: 1,
@@ -125,7 +125,7 @@ app.whenReady().then(async () => {
     bubbleOpacity: parseFloat(getComputedStyle(document.getElementById('bubble')).opacity),
   })`);
   if (!check.imgComplete || check.imgWidth < 100) throw new Error('Sprite failed to load: ' + JSON.stringify(check));
-  if (check.themeChar !== 'starcat-cheek') throw new Error('Theme mismatch: ' + JSON.stringify(check));
+  if (check.themeChar !== 'starcat-fragile') throw new Error('Theme mismatch: ' + JSON.stringify(check));
   if (check.bubbleHidden || check.bubbleOpacity < 0.99) throw new Error('Bubble not visible: ' + JSON.stringify(check));
 
   if (screenshotDir) {
@@ -149,7 +149,7 @@ app.whenReady().then(async () => {
     if (event.level === 'error' || event.level === 'warning') errors.push(`settings(${event.level}): ${event.message}`);
   });
   await settingsWin.loadFile(path.join(root, 'src', 'settings.html'));
-  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 4 && document.querySelectorAll('.bubble-page-card').length === 8`);
+  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 1 && document.querySelectorAll('.bubble-page-card').length === 8`);
 
   const settingsCheck = await settingsWin.webContents.executeJavaScript(`({
     title: document.title,
@@ -159,7 +159,7 @@ app.whenReady().then(async () => {
     chatModelCount: document.getElementById('chat-config-model')?.options?.length || 0,
     hasCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 4 || settingsCheck.pageCards !== 8 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasCalibration) {
+  if (settingsCheck.charCards !== 1 || settingsCheck.pageCards !== 8 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {

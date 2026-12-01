@@ -30,7 +30,7 @@ async function matchCharacterTheme(value) {
   const preset = CharacterTheme.builtinTheme(id);
   if (preset) { applyTheme(preset, 'builtin', id); return; }
   if (themeCache.has(url)) { applyTheme(themeCache.get(url), 'image', id); return; }
-  applyTheme(CharacterTheme.builtinTheme('starcat-cheek'), 'fallback', id);
+  applyTheme(CharacterTheme.builtinTheme('starcat-fragile'), 'fallback', id);
   try {
     const image = new Image(); image.decoding = 'async'; image.src = url;
     await image.decode();

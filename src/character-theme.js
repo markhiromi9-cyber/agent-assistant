@@ -74,10 +74,7 @@
   };
 
   const BUILT_INS = {
-    'starcat-cheek': STARCAT_CHEEK_THEME,
-    'starcat-peek': STARCAT_CHEEK_THEME,
     'starcat-fragile': STARCAT_FRAGILE_THEME,
-    'starcat-starlight': STARCAT_STARLIGHT_THEME,
   };
 
   function builtinTheme(id) {
@@ -148,7 +145,7 @@
   }
 
   function themeFromPixels(pixels) {
-    if (!pixels || !Number.isFinite(pixels.length) || pixels.length < 4) return builtinTheme('starcat-cheek');
+    if (!pixels || !Number.isFinite(pixels.length) || pixels.length < 4) return builtinTheme('starcat-fragile');
     const buckets = new Float64Array(36);
     const candidates = [];
     for (let index = 0; index + 3 < pixels.length; index += 4) {
@@ -171,7 +168,7 @@
       buckets[Math.floor(hue / 10)] += weight;
       candidates.push({ hue, weight });
     }
-    if (!candidates.length) return builtinTheme('starcat-cheek');
+    if (!candidates.length) return builtinTheme('starcat-fragile');
 
     let best = 0;
     let bestScore = -1;
