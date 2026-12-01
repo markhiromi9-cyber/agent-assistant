@@ -21,6 +21,14 @@
 <label class="row"><span data-i18n="自动刷新">自动刷新</span><select id="refreshSeconds"><option value="30" data-i18n="30 秒">30 秒</option><option value="60" data-i18n="60 秒">60 秒</option><option value="120" data-i18n="2 分钟">2 分钟</option><option value="300" data-i18n="5 分钟">5 分钟</option><option value="600" data-i18n="10 分钟">10 分钟</option></select></label>
 <label class="row"><span><span class="i18n-label" data-i18n="跟随 Antigravity 桌面端">跟随 Antigravity 桌面端</span><small id="autostart-note" data-i18n="默认开启：打开客户端时启动，退出客户端后自动退出。Windows 可携版支持。">默认开启：打开客户端时启动，退出客户端后自动退出。Windows 可携版支持。</small></span><input id="followAntigravity" type="checkbox" role="switch"></label>
 </section>
+<section class="statusline-section">
+<h2><span class="i18n-label" data-i18n="官方实时额度（agy statusLine）">官方实时额度（agy statusLine）</span> <span>OFFICIAL SYNC</span></h2>
+<p class="hint" data-i18n="接入 Antigravity CLI（agy）官方 statusLine JSON 钩子，直接同步服务端真实的 5 小时 / 周剩余比例与精确重置倒计时（不破坏原 CLI 状态栏）。">接入 Antigravity CLI（agy）官方 statusLine JSON 钩子，直接同步服务端真实的 5 小时 / 周剩余比例与精确重置倒计时（不破坏原 CLI 状态栏）。</p>
+<div class="statusline-meta"><span id="statusline-cli-badge" class="sl-badge">检测中…</span><span id="statusline-sync-badge" class="sl-badge">检测中…</span></div>
+<div class="calibration-actions"><button id="statusline-enable" type="button" data-i18n="一键启用官方实时同步">一键启用官方实时同步</button><button id="statusline-disable" type="button" class="secondary" data-i18n="关闭实时同步">关闭实时同步</button></div>
+<p id="statusline-feedback" class="page-feedback" role="status" aria-live="polite" hidden></p>
+<p class="hint" data-i18n="安装或登录官方 agy CLI：在 PowerShell 运行 irm https://antigravity.google/cli/install.ps1 | iex ，然后运行 agy 即可秒级同步真实配额。">安装或登录官方 agy CLI：在 PowerShell 运行 irm https://antigravity.google/cli/install.ps1 | iex ，然后运行 agy 即可秒级同步真实配额。</p>
+</section>
 <section class="calibration-section">
 <h2><span class="i18n-label" data-i18n="额度校准">额度校准</span> <span>CALIBRATION</span></h2>
 <p class="hint" data-i18n="Antigravity 暂未开放公开配额 API，默认按本机对话日志估算。对照 Antigravity「Settings → Models &amp; Usage」填入当前真实剩余百分比，后续新消耗会自动扣减。">Antigravity 暂未开放公开配额 API，默认按本机对话日志估算。对照 Antigravity「Settings → Models &amp; Usage」填入当前真实剩余百分比，后续新消耗会自动扣减。</p>

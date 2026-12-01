@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('maid', {
   setWidgetInputActive: (active, source) => ipcRenderer.invoke('widget-input-active', active, source),
   getState: () => ipcRenderer.invoke('state'),
   refresh: () => ipcRenderer.invoke('refresh'),
+  getStatuslineStatus: () => ipcRenderer.invoke('statusline-status'),
+  configureStatusline: enable => ipcRenderer.invoke('configure-statusline', enable),
   refreshResetForecast: () => ipcRenderer.invoke('refresh-reset-forecast'),
   openResetSource: () => ipcRenderer.invoke('open-reset-source'),
   inspectConversation: () => ipcRenderer.invoke('inspect-conversation'),

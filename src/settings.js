@@ -601,9 +601,58 @@ function render(value) {
   $('data-detail').textContent=value.snapshot.account?.planType ? t('当前来源：{plan} · 数据来自本机 Antigravity 日志与 Hook', {plan:t(value.snapshot.account.planType)}) : t('用量与窗口状态来自本机 Antigravity 日志；无需填写 API 密钥。');
   $('demo-note').textContent=value.demo?t('· 当前为演示模式'):'';
   $('autostart-note').textContent=t(value.followError || (value.followSupported === false ? 'Windows 可携版支持自动跟随，演示或源码模式不修改系统启动项。' : '打开客户端时启动，退出客户端后自动退出；启动助手在后台等待下次打开。'));
+  renderStatusline(value.statusline);
   renderCalibration(value.settings);
   renderChatApiKey(value.settings);
 }
+function renderStatusline(sl) {
+  if (!$('statusline-cli-badge')) return;
+  const cliBadge = $('statusline-cli-badge');
+  const syncBadge = $('statusline-sync-badge');
+  const fb = $('statusline-feedback');
+  if (!sl) return;
+  cliBadge.textContent = t(sl.cliFound ? '已检测到 agy CLI ✓' : '未安装 agy CLI');
+  cliBadge.classList.toggle('is-ok', sl.cliFound === true);
+  syncBadge.textContent = t(sl.enabled ? '官方 statusLine 已启用 ✓' : '尚未启用实时桥接');
+  syncBadge.classList.toggle('is-ok', sl.enabled === true);
+  $('statusline-enable').disabled = false;
+  $('statusline-disable').disabled = !sl.configured;
+  if (sl.snapshot?.exact && sl.snapshot?.updatedAt) {
+    const time = new Date(sl.snapshot.updatedAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    fb.textContent = t('已同步官方实时额度（最近更新 {time}，共 {n} 个额度池）。', { time, n: sl.snapshot.bucketCount || 1 });
+    fb.hidden = false;
+  } else if (sl.enabled) {
+    fb.textContent = t('桥接已写入 ~/.gemini/antigravity-cli/settings.json；在终端运行一次 agy 即可收到 100% 官方真实剩余额度。');
+    fb.hidden = false;
+  } else if (sl.settingsError) {
+    fb.textContent = sl.settingsError;
+    fb.hidden = false;
+  }
+}
+if ($('statusline-enable')) $('statusline-enable').addEventListener('click', async () => {
+  const fb = $('statusline-feedback');
+  try {
+    const result = await window.maid.configureStatusline(true);
+    renderStatusline(result);
+    fb.textContent = t('已启用官方 agy statusLine 桥接！在终端运行 agy 后挂件会立即显示官方真实剩余额度。');
+    fb.hidden = false;
+  } catch (error) {
+    fb.textContent = error?.message || t('配置失败，请重试。');
+    fb.hidden = false;
+  }
+});
+if ($('statusline-disable')) $('statusline-disable').addEventListener('click', async () => {
+  const fb = $('statusline-feedback');
+  try {
+    const result = await window.maid.configureStatusline(false);
+    renderStatusline(result);
+    fb.textContent = t('已关闭官方 agy statusLine 实时桥接，原 CLI 其余配置保持不变。');
+    fb.hidden = false;
+  } catch (error) {
+    fb.textContent = error?.message || t('关闭失败，请重试。');
+    fb.hidden = false;
+  }
+});
 function renderCalibration(s) {
   if (!$('cal-primary')) return;
   const cal = s?.quotaCalibration;

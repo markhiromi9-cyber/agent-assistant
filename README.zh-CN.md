@@ -18,9 +18,9 @@
 - **专属「星喵-脆皮」形象 + 自定义形象库**：
   - 内置专属去背透明底 **星喵-脆皮** 形象与配套圆角应用图标、莓果星光气泡配色。
   - 支持多选导入本地 PNG / WebP / GIF / JPG 形象，重命名与删除，并自动提取主色调匹配气泡配色。
-- **真实读取 Antigravity 本地日志用量**：
-  - 增量扫描 `~/.gemini/antigravity/brain`、`~/.gemini/antigravity-ide/brain`、`~/.gemini/antigravity-cli/brain` 下的 `transcript.jsonl`，只统计数值型 token 字段，不留存对话正文。
-  - 展示 **5 小时滑动窗口** 与 **周窗口**（自动区分 Gemini 池与 Partner 模型池）、**今日用量**、**本周用量（周一至今）**、**最近一轮消耗**，并在每轮对话完成时弹跳发声（“duang”）。
+- **官方实时额度同步（`agy statusLine` 钩子）+ 本地日志统计**：
+  - 在设置页一键开启（或运行 `npm run install:statusline` / 双击 `install-statusline.cmd`），即可接入 Antigravity CLI（`agy`）官方 `statusLine` JSON 钩子（保留原有 CLI 状态栏），直接同步 100% 真实的服务端 5 小时 / 周剩余比例与精确重置倒计时。
+  - 增量扫描 `~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl`，精确统计含缓存前缀的上下文占比、今日 / 本周 / 最近一轮 token 用量，并在每轮对话完成时弹跳发声（“duang”）；未运行 `agy` 时支持在设置页手动校准额度。
 - **对话状态与 Git 检测**：
   - 自动识别当前活跃对话（优先读取 Antigravity Hook 实时状态，无 Hook 时自动回退到最新活跃日志），也支持下拉列表手动选择最近 30 条本地对话。
   - 实时显示所属项目/工作区、真实上下文占用百分比（`input_tokens / 模型上下文窗口`）、Git 未提交文件数与压缩次数。

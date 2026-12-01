@@ -51,6 +51,7 @@ app.whenReady().then(async () => {
     characterUrl: active.url,
     characterName: active.name,
     accountManagement: { accounts: [], count: 0, storageError: false },
+    statusline: { cliFound: true, enabled: true, configured: true, snapshot: null },
   };
 
   // Register real IPC handlers matching preload.cjs!
@@ -61,6 +62,8 @@ app.whenReady().then(async () => {
     return demoState;
   });
   ipcMain.handle('refresh', () => demoState.snapshot);
+  ipcMain.handle('statusline-status', () => demoState.statusline);
+  ipcMain.handle('configure-statusline', (_e, enable) => ({ ...demoState.statusline, enabled: !!enable, configured: !!enable }));
   ipcMain.handle('refresh-reset-forecast', () => demoState.resetForecast);
   ipcMain.handle('list-conversations', () => ({ status: 'ready', threads: [], selectedId: null, selectionMode: 'auto' }));
   ipcMain.handle('inspect-conversation', () => ({ status: 'unavailable' }));

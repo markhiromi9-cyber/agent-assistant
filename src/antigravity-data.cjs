@@ -112,6 +112,7 @@ function normalizeCredits(value) {
 
 function normalizeExternalBuckets(data) {
   if (!data || typeof data !== 'object' || !Array.isArray(data.buckets)) return null;
+  const isExact = data.exact === true || data.source === 'agy-statusline';
   const buckets = data.buckets
     .filter(item => item && typeof item === 'object')
     .map(item => ({
@@ -120,6 +121,9 @@ function normalizeExternalBuckets(data) {
       primary: normalizeWindow(item.primary),
       secondary: normalizeWindow(item.secondary),
       credits: normalizeCredits(item.credits),
+      exact: item.exact === true || isExact,
+      estimated: false,
+      calibrated: false,
     }))
     .filter(item => item.primary || item.secondary);
   return buckets.length ? buckets : null;
@@ -411,14 +415,17 @@ function readExternalQuotaSnapshot(dataDir, nowMs) {
   try {
     const file = path.join(dataDir, 'quota-snapshot.json');
     const stat = fs.statSync(file);
-    if (stat.size > 65536) return null;
-    // Ignore external snapshots older than 6 hours
-    if (nowMs - stat.mtimeMs > 6 * 3600 * 1000) return null;
+    if (stat.size > 128 * 1024) return null;
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const maxAgeMs = parsed?.source === 'agy-statusline' ? 12 * 3600 * 1000 : 6 * 3600 * 1000;
+    if (nowMs - stat.mtimeMs > maxAgeMs) return null;
     const buckets = normalizeExternalBuckets(parsed);
     if (!buckets) return null;
     return {
       buckets,
+      source: textOrNull(parsed.source) || 'quota-snapshot',
+      exact: parsed.exact === true || parsed.source === 'agy-statusline',
+      activeModel: textOrNull(parsed.activeModel),
       account: parsed.account && typeof parsed.account === 'object'
         ? { planType: textOrNull(parsed.account.planType), authMode: textOrNull(parsed.account.authMode) || 'antigravity' }
         : null,
@@ -598,7 +605,12 @@ class AntigravityDataSource {
       if (external) {
         base.buckets = external.buckets;
         base.account = external.account || { planType: 'Antigravity', authMode: 'local' };
-        base.sourceKind = 'quota-snapshot';
+        base.sourceKind = external.source === 'agy-statusline' ? 'agy-statusline' : 'quota-snapshot';
+        base.updatedAt = external.updatedAt || base.updatedAt;
+        if (external.activeModel) {
+          base.activeModel = external.activeModel;
+          if (!base.observedModels.includes(external.activeModel)) base.observedModels.unshift(external.activeModel);
+        }
         base.status = 'live';
       } else if (hasAnyData) {
         base.buckets = this._buildEstimatedBuckets(local, nowMs, settings);

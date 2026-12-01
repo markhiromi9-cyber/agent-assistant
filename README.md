@@ -18,9 +18,9 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 - **Starcat Fragile Avatar + Custom Character Library**:
   - Built-in transparent **星喵-脆皮** (*Starcat · Fragile*) sprite with matching pastel lavender-berry bubble palette and multi-size app/tray icons.
   - Supports multi-file import of custom PNG/WebP/GIF/JPG characters with automatic pixel-color theme matching.
-- **Real Local Antigravity Telemetry**:
-  - Incrementally reads local transcripts across `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-ide/brain`, and `~/.gemini/antigravity-cli/brain` (discarding message content; counting numeric token metadata only).
-  - Tracks **5-hour rolling window** & **weekly** usage pools (Gemini pool + partner model pool), **today**, **this week** (Monday–today), and **latest completed turn** token totals.
+- **100% Exact Official Quota Sync (via `agy` `statusLine` Hook) + Local Telemetry**:
+  - One-click **Official Live Quota Sync** in Settings (or `npm run install:statusline`) connects to the documented Antigravity CLI (`agy`) `statusLine` JSON hook (`~/.gemini/antigravity-cli/settings.json` with `stack_with_default: true`), streaming exact server-side `remaining_fraction` and `reset_in_seconds` directly into the widget!
+  - Incrementally reads local transcripts across `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-ide/brain`, and `~/.gemini/antigravity-cli/brain` (counting real `input_tokens + cache_read_tokens` context usage, today/week/last-turn totals, and weighted fallback estimates with in-app calibration).
   - Plays a cheerful bounce + audio cue ("duang!") whenever a new turn completes.
 - **Conversation Inspector**:
   - Auto-detects the active conversation (via Antigravity hooks or latest transcript) or lets you manually pick from up to 30 recent local conversations.

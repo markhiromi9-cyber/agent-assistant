@@ -14,6 +14,7 @@ const { watchStateChanges } = require('./auth-change-watch.cjs');
 const { launchThroughExplorer } = require('./windows-launch.cjs');
 const { prepareDataHome } = require('./data-home.cjs');
 const { readDesktopObservation } = require('./desktop-observation.cjs');
+const { statuslineStatus, installStatusline, uninstallStatusline } = require('./statusline-config.cjs');
 
 app.setName('antigravity-maid-widget');
 const demoMode = process.argv.includes('--demo');
@@ -69,6 +70,7 @@ function state() {
     windowContainment: windowModeState(), cornerDock: dock, visualPose: visualPoseState(dock),
     activeCharacterId: active.id, characterUrl: active.url, characterName: i18n.characterName(active),
     accountManagement: accountManagement(),
+    statusline: statuslineStatus({ dataDir }),
   };
 }
 function broadcast() {
@@ -725,6 +727,13 @@ function setupIpc() {
   chatHandle('chat-reconcile', () => companionChat().reconcile());
   chatHandle('chat-dream', () => companionChat().activeDream());
   handle('refresh', () => refresh());
+  handle('statusline-status', () => statuslineStatus({ dataDir }));
+  handle('configure-statusline', (_event, enable) => {
+    const sourceBridge = path.join(root, 'plugins', 'antigravity-maid-widget', 'statusline-bridge.cjs');
+    const result = enable === false ? uninstallStatusline({ dataDir }) : installStatusline({ sourceBridge, dataDir });
+    broadcast();
+    return result;
+  });
   handle('refresh-reset-forecast', () => resetForecastSource?.refresh());
   handle('open-reset-source', () => require('electron').shell.openExternal('https://antigravity.google/docs'));
   handle('list-conversations', () => passiveConversationServices().target.list());
