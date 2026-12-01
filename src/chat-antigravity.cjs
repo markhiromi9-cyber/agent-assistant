@@ -60,9 +60,13 @@ function parseCliModelsOutput(stdout) {
 
   const out = [];
   for (const line of trimmed.split(/\r?\n/)) {
-    const token = line.replace(/^[\s*•-]+/, '').trim().split(/\s+/)[0];
+    const cleaned = line.replace(/^[\s*•-]+/, '').trim();
+    if (!cleaned) continue;
+    const parts = cleaned.split(/\t+/);
+    const token = parts[0].trim().split(/\s+/)[0];
+    const displayName = parts.length > 1 && parts[1].trim() ? parts[1].trim() : token;
     if (token && MODEL_ID_RE.test(token) && /^(gemini|claude|gpt|o[134])/i.test(token)) {
-      out.push({ id: token, displayName: token, reasoningEfforts: [...DEFAULT_EFFORTS] });
+      out.push({ id: token, displayName, reasoningEfforts: [...DEFAULT_EFFORTS] });
     }
   }
   return out;

@@ -108,6 +108,7 @@
     '官方 statusLine 已启用 ✓': 'statusLine bridge enabled ✓',
     '尚未启用实时桥接': 'Bridge not configured',
     '已同步官方实时额度（最近更新 {time}，共 {n} 个额度池）。': 'Synced official live quota (updated {time}, {n} pool(s)).',
+    '已同步官方实时额度（{time}，共 {n} 个额度池）；已自动校准容量，关闭 agy 后持续追踪新对话。': 'Official quota synced at {time} ({n} pool(s)); capacity auto-calibrated to keep tracking turns after closing agy.',
     '桥接已写入 ~/.gemini/antigravity-cli/settings.json；在终端运行一次 agy 即可收到 100% 官方真实剩余额度。': 'Configured in ~/.gemini/antigravity-cli/settings.json. Run agy once in terminal to sync 100% exact official quota.',
     '已启用官方 agy statusLine 桥接！在终端运行 agy 后挂件会立即显示官方真实剩余额度。': 'Official agy statusLine bridge enabled! Run agy in your terminal to sync live quota.',
     '已关闭官方 agy statusLine 实时桥接，原 CLI 其余配置保持不变。': 'Disabled the statusLine bridge; other CLI settings were left untouched.',

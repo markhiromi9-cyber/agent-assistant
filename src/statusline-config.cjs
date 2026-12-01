@@ -114,7 +114,9 @@ function installStatusline({ sourceBridge = defaultBridgeSource(), dataDir, home
 
   const settingsFile = cliSettingsPath({ home, env });
   const { data } = readJsonSafe(settingsFile);
-  const command = `node "${destBridge}"`;
+  // `agy` splits `statusLine.command` by whitespace and passes args directly to exec.Command
+  // without shell quote stripping, so wrapping paths in literal quotes breaks Node on Windows!
+  const command = /\s/.test(destBridge) ? `node "${destBridge}"` : `node ${destBridge}`;
   const next = {
     ...data,
     statusLine: {
@@ -124,6 +126,11 @@ function installStatusline({ sourceBridge = defaultBridgeSource(), dataDir, home
       stack_with_default: true,
     },
   };
+  // Newer `agy` rejects legacy `"agentMode": "default"` and falls back to defaults,
+  // which would silently disable our statusLine hook. Normalize to "" (documented default).
+  if (next.agentMode === 'default') {
+    next.agentMode = '';
+  }
   writeJsonAtomic(settingsFile, next);
   return statuslineStatus({ dataDir, home, env, platform });
 }

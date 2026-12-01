@@ -15,8 +15,13 @@ const { createHash } = require('node:crypto');
 const MAX_LINE = 4 * 1024 * 1024;
 const DEFAULT_TAIL_BYTES = Number.POSITIVE_INFINITY;
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
-const DEFAULT_FIVE_HOUR_BUDGET = 10_000_000;
-const DEFAULT_WEEKLY_BUDGET = 50_000_000;
+const SEVEN_DAYS_SECS = 7 * 86400;
+const DEFAULT_FIVE_HOUR_BUDGET = 6_500_000;
+const DEFAULT_WEEKLY_BUDGET = 32_500_000;
+const MIN_LEARNED_5H = 1_000_000;
+const MAX_LEARNED_5H = 250_000_000;
+const MIN_LEARNED_WEEKLY = 5_000_000;
+const MAX_LEARNED_WEEKLY = 1_500_000_000;
 const dateFormatters = new Map();
 
 const numberOrNull = value => typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -93,11 +98,14 @@ function modelPoolFor(modelName) {
 function normalizeWindow(value) {
   if (!value || typeof value !== 'object') return null;
   const used = numberOrNull(value.usedPercent);
+  const remaining = numberOrNull(value.remainingPercent);
+  const resolvedUsed = used !== null ? used : (remaining !== null ? Number((100 - remaining).toFixed(1)) : null);
   return {
-    usedPercent: used,
-    remainingPercent: used === null ? null : Math.max(0, Math.min(100, Number((100 - used).toFixed(1)))),
+    usedPercent: resolvedUsed,
+    remainingPercent: resolvedUsed === null ? null : Math.max(0, Math.min(100, Number((100 - resolvedUsed).toFixed(1)))),
     windowDurationMins: numberOrNull(value.windowDurationMins),
     resetsAt: numberOrNull(value.resetsAt),
+    ...(textOrNull(value.sourceKey) ? { sourceKey: textOrNull(value.sourceKey) } : {}),
   };
 }
 
@@ -115,16 +123,21 @@ function normalizeExternalBuckets(data) {
   const isExact = data.exact === true || data.source === 'agy-statusline';
   const buckets = data.buckets
     .filter(item => item && typeof item === 'object')
-    .map(item => ({
-      id: textOrNull(item.id) || 'antigravity',
-      name: textOrNull(item.name) || 'Antigravity',
-      primary: normalizeWindow(item.primary),
-      secondary: normalizeWindow(item.secondary),
-      credits: normalizeCredits(item.credits),
-      exact: item.exact === true || isExact,
-      estimated: false,
-      calibrated: false,
-    }))
+    .map(item => {
+      const id = textOrNull(item.id) || 'antigravity';
+      const rawName = textOrNull(item.name) || 'Antigravity';
+      const name = id === 'partner' && rawName === 'Partner 官方额度' ? 'Claude & GPT 官方额度' : rawName;
+      return {
+        id,
+        name,
+        primary: normalizeWindow(item.primary),
+        secondary: normalizeWindow(item.secondary),
+        credits: normalizeCredits(item.credits),
+        exact: item.exact === true || isExact,
+        estimated: false,
+        calibrated: false,
+      };
+    })
     .filter(item => item.primary || item.secondary);
   return buckets.length ? buckets : null;
 }
@@ -274,11 +287,14 @@ class AntigravityUsageReader {
           if (ev.ts > prev) modelLastSeen.set(ev.model, ev.ts);
         }
         const evDate = dateKey(ev.ts, this.timeZone);
+        // Retain all rolling 8-day events for official-window self-learning & live delta tracking
+        if (ev.ts >= weekCutoffMs && ev.ts <= nowMs + 60000) {
+          pool.events.push(ev);
+        }
         if (evDate >= range.startDate && evDate <= range.endDate) {
           pool.weeklyTokens += ev.tokens;
           pool.weeklyWeightedTokens += weighted;
           pool.active = true;
-          pool.events.push(ev);
         }
         if (ev.ts >= fiveHourCutoff && ev.ts <= nowMs + 60000) {
           pool.fiveHourTokens += ev.tokens;
@@ -410,6 +426,306 @@ function readHookState(dataDir) {
   }
 }
 
+function clampBudget(value, min, max) {
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return Math.round(Math.max(min, Math.min(max, value)));
+}
+
+function median(values) {
+  if (!Array.isArray(values) || !values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function sumWeightedEvents(events, startExclusiveMs, endInclusiveMs, { inclusiveStart = false } = {}) {
+  if (!Array.isArray(events) || !events.length) return { weighted: 0, oldestTs: null, count: 0 };
+  let weighted = 0;
+  let oldestTs = null;
+  let count = 0;
+  for (const ev of events) {
+    if (!ev || !Number.isFinite(ev.ts)) continue;
+    if (inclusiveStart ? ev.ts < startExclusiveMs : ev.ts <= startExclusiveMs) continue;
+    if (ev.ts > endInclusiveMs) continue;
+    weighted += Number.isFinite(ev.weightedTokens) ? ev.weightedTokens : (Number.isFinite(ev.tokens) ? ev.tokens : 0);
+    if (oldestTs === null || ev.ts < oldestTs) oldestTs = ev.ts;
+    count++;
+  }
+  return { weighted, oldestTs, count };
+}
+
+function readQuotaHistory(dataDir) {
+  if (!dataDir) return [];
+  try {
+    const file = path.join(dataDir, 'quota-history.json');
+    const stat = fs.statSync(file);
+    if (stat.size > 128 * 1024) return [];
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(item => item && Number.isFinite(item.updatedAtMs) && item.buckets && typeof item.buckets === 'object')
+      .sort((a, b) => a.updatedAtMs - b.updatedAtMs);
+  } catch {
+    return [];
+  }
+}
+
+function learnPoolBudgets(bucketId, bucket, snapshotUpdatedAtMs, localPool, history = [], settings = {}) {
+  const events = Array.isArray(localPool?.events) ? localPool.events : [];
+  const primarySamples = [];
+  const weeklySamples = [];
+
+  // Build chronologically ordered official anchor points (history + current snapshot)
+  const points = [];
+  for (const item of history) {
+    const entry = item.buckets?.[bucketId];
+    if (entry && Number.isFinite(item.updatedAtMs)) points.push({ ts: item.updatedAtMs, entry });
+  }
+  if (Number.isFinite(snapshotUpdatedAtMs)) {
+    const curEntry = {
+      primaryRemaining: bucket?.primary?.remainingPercent ?? null,
+      primaryResetsAt: bucket?.primary?.resetsAt ?? null,
+      primaryWindowMins: bucket?.primary?.windowDurationMins ?? null,
+      secondaryRemaining: bucket?.secondary?.remainingPercent ?? null,
+      secondaryResetsAt: bucket?.secondary?.resetsAt ?? null,
+      secondaryWindowMins: bucket?.secondary?.windowDurationMins ?? null,
+    };
+    const last = points[points.length - 1];
+    if (!last || Math.abs(last.ts - snapshotUpdatedAtMs) >= 1000) {
+      points.push({ ts: snapshotUpdatedAtMs, entry: curEntry });
+    }
+  }
+
+  // Tier 1: Multi-snapshot two-point delta learning within the same reset cycle
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const a = points[i], b = points[j];
+      if (b.ts - a.ts < 30_000) continue;
+      const pMins = b.entry.primaryWindowMins ?? a.entry.primaryWindowMins ?? 300;
+      if (pMins <= 1440 && Number.isFinite(a.entry.primaryRemaining) && Number.isFinite(b.entry.primaryRemaining)
+          && Number.isFinite(a.entry.primaryResetsAt) && Number.isFinite(b.entry.primaryResetsAt)
+          && Math.abs(a.entry.primaryResetsAt - b.entry.primaryResetsAt) <= 180) {
+        const drop = a.entry.primaryRemaining - b.entry.primaryRemaining;
+        if (drop >= 1.0) {
+          const { weighted } = sumWeightedEvents(events, a.ts, b.ts);
+          if (weighted >= 20_000) {
+            const sample = clampBudget(weighted / (drop / 100), MIN_LEARNED_5H, MAX_LEARNED_5H);
+            if (sample) primarySamples.push(sample);
+          }
+        }
+      }
+      if (Number.isFinite(a.entry.secondaryRemaining) && Number.isFinite(b.entry.secondaryRemaining)
+          && Number.isFinite(a.entry.secondaryResetsAt) && Number.isFinite(b.entry.secondaryResetsAt)
+          && Math.abs(a.entry.secondaryResetsAt - b.entry.secondaryResetsAt) <= 600) {
+        const drop = a.entry.secondaryRemaining - b.entry.secondaryRemaining;
+        if (drop >= 0.8) {
+          const { weighted } = sumWeightedEvents(events, a.ts, b.ts);
+          if (weighted >= 40_000) {
+            const sample = clampBudget(weighted / (drop / 100), MIN_LEARNED_WEEKLY, MAX_LEARNED_WEEKLY);
+            if (sample) weeklySamples.push(sample);
+          }
+        }
+      }
+    }
+  }
+
+  let learned5h = median(primarySamples);
+  let learnedWeekly = median(weeklySamples);
+  let source = (learned5h || learnedWeekly) ? 'history' : 'default';
+
+  // Tier 2: Single-snapshot window learning (calibrates immediately from the very first official sync)
+  if (!learned5h && bucket?.primary && (bucket.primary.windowDurationMins || 300) <= 1440
+      && Number.isFinite(bucket.primary.usedPercent) && bucket.primary.usedPercent >= 2
+      && Number.isFinite(bucket.primary.resetsAt) && Number.isFinite(snapshotUpdatedAtMs)) {
+    const windowMs = (bucket.primary.windowDurationMins || 300) * 60 * 1000;
+    const startMs = bucket.primary.resetsAt * 1000 - windowMs;
+    const { weighted } = sumWeightedEvents(events, startMs, snapshotUpdatedAtMs, { inclusiveStart: true });
+    if (weighted >= 50_000) {
+      learned5h = clampBudget(weighted / (bucket.primary.usedPercent / 100), MIN_LEARNED_5H, MAX_LEARNED_5H);
+      if (learned5h && source === 'default') source = 'window';
+    }
+  }
+  if (!learnedWeekly && bucket?.secondary
+      && Number.isFinite(bucket.secondary.usedPercent) && bucket.secondary.usedPercent >= 2
+      && Number.isFinite(bucket.secondary.resetsAt) && Number.isFinite(snapshotUpdatedAtMs)) {
+    const windowMs = (bucket.secondary.windowDurationMins || 10080) * 60 * 1000;
+    const startMs = bucket.secondary.resetsAt * 1000 - windowMs;
+    const { weighted } = sumWeightedEvents(events, startMs, snapshotUpdatedAtMs, { inclusiveStart: true });
+    if (weighted >= 100_000) {
+      learnedWeekly = clampBudget(weighted / (bucket.secondary.usedPercent / 100), MIN_LEARNED_WEEKLY, MAX_LEARNED_WEEKLY);
+      if (learnedWeekly && source === 'default') source = 'window';
+    }
+  }
+
+  // Tier 3: Cross-window 5:1 ratio derivation when only one window has observable usage
+  if (learned5h && !learnedWeekly) {
+    learnedWeekly = clampBudget(learned5h * 5, MIN_LEARNED_WEEKLY, MAX_LEARNED_WEEKLY);
+  } else if (learnedWeekly && !learned5h) {
+    learned5h = clampBudget(learnedWeekly / 5, MIN_LEARNED_5H, MAX_LEARNED_5H);
+  }
+
+  const fallback5h = Number.isFinite(settings?.fiveHourTokenBudget) && settings.fiveHourTokenBudget > 0
+    ? settings.fiveHourTokenBudget : DEFAULT_FIVE_HOUR_BUDGET;
+  const fallbackWeekly = Number.isFinite(settings?.weeklyTokenBudget) && settings.weeklyTokenBudget > 0
+    ? settings.weeklyTokenBudget : DEFAULT_WEEKLY_BUDGET;
+
+  return {
+    fiveHourBudget: learned5h || fallback5h,
+    weeklyBudget: learnedWeekly || fallbackWeekly,
+    learned: Boolean(learned5h || learnedWeekly),
+    source,
+  };
+}
+
+function projectWindow(win, events, snapshotUpdatedAtMs, nowMs, budget, { isWeekly = false } = {}) {
+  if (!win || !Number.isFinite(win.remainingPercent)) return { window: win, liveTracked: false, rolledOver: false };
+  const nowSec = Math.floor(nowMs / 1000);
+  const windowSecs = isWeekly ? SEVEN_DAYS_SECS : Math.round((win.windowDurationMins || 300) * 60);
+  const windowMs = windowSecs * 1000;
+
+  if (Number.isFinite(win.resetsAt) && nowSec >= win.resetsAt) {
+    // Unused 100% pools often report reset_in_seconds=0 (resetsAt == updatedAt); keep them exact & timerless until used
+    if (win.remainingPercent >= 100 && sumWeightedEvents(events, snapshotUpdatedAtMs, nowMs + 60000).weighted <= 0) {
+      return {
+        window: { ...win, remainingPercent: 100, usedPercent: 0, resetsAt: null },
+        liveTracked: false,
+        rolledOver: false,
+      };
+    }
+    // Official reset time has passed: roll cleanly into the new window and deduct only post-reset turns
+    let nextResetsAt;
+    let cycleStartMs;
+    if (isWeekly) {
+      const cycles = Math.floor((nowSec - win.resetsAt) / windowSecs) + 1;
+      nextResetsAt = win.resetsAt + cycles * windowSecs;
+      cycleStartMs = (nextResetsAt - windowSecs) * 1000;
+    } else {
+      cycleStartMs = Math.max(win.resetsAt * 1000, nowMs - windowMs);
+    }
+    const { weighted, oldestTs } = sumWeightedEvents(events, cycleStartMs, nowMs + 60000, { inclusiveStart: true });
+    if (!isWeekly) {
+      nextResetsAt = oldestTs !== null
+        ? Math.floor((oldestTs + windowMs) / 1000)
+        : Math.floor((nowMs + windowMs) / 1000);
+    }
+    const deltaPct = budget > 0 ? (weighted / budget) * 100 : 0;
+    const remainingPercent = Math.max(0, Math.min(100, Number((100 - deltaPct).toFixed(1))));
+    return {
+      window: {
+        ...win,
+        remainingPercent,
+        usedPercent: Number((100 - remainingPercent).toFixed(1)),
+        resetsAt: nextResetsAt,
+      },
+      liveTracked: true,
+      rolledOver: true,
+    };
+  }
+
+  // Still inside the same official window: deduct only turns strictly after snapshotUpdatedAtMs
+  const { weighted } = sumWeightedEvents(events, snapshotUpdatedAtMs, nowMs + 60000);
+  if (weighted <= 0 || !budget) {
+    return { window: win, liveTracked: false, rolledOver: false };
+  }
+  const deltaPct = (weighted / budget) * 100;
+  const remainingPercent = Math.max(0, Math.min(100, Number((win.remainingPercent - deltaPct).toFixed(1))));
+  return {
+    window: {
+      ...win,
+      remainingPercent,
+      usedPercent: Number((100 - remainingPercent).toFixed(1)),
+    },
+    liveTracked: true,
+    rolledOver: false,
+  };
+}
+
+function projectExternalBuckets(external, local, nowMs, settings = {}, history = []) {
+  const snapshotUpdatedAtMs = Date.parse(external.updatedAt) || external.mtimeMs || nowMs;
+  const cal = settings?.quotaCalibration && typeof settings.quotaCalibration === 'object' ? settings.quotaCalibration : null;
+  const calIsNewer = Boolean(
+    cal && Number.isFinite(cal.primaryRemainingPercent) && Number.isFinite(cal.calibratedAt)
+    && cal.calibratedAt > snapshotUpdatedAtMs
+  );
+  let anyLiveTracked = false;
+  let primaryLearnedBudget = null;
+
+  const buckets = external.buckets.map(bucket => {
+    const localPool = (bucket.id === 'partner' || bucket.id === 'claude')
+      ? local?.pools?.partner : local?.pools?.gemini;
+    const events = Array.isArray(localPool?.events) ? localPool.events : [];
+    const budgets = learnPoolBudgets(bucket.id, bucket, snapshotUpdatedAtMs, localPool, history, settings);
+    if (bucket.id === 'gemini' && budgets.learned) {
+      primaryLearnedBudget = {
+        fiveHour: budgets.fiveHourBudget,
+        weekly: budgets.weeklyBudget,
+        source: budgets.source,
+      };
+    }
+
+    // Honor a user manual calibration only if explicitly applied AFTER the last official sync
+    if (bucket.id === 'gemini' && calIsNewer) {
+      const calPrimaryBase = {
+        ...(bucket.primary || { windowDurationMins: 300 }),
+        remainingPercent: cal.primaryRemainingPercent,
+        usedPercent: Number((100 - cal.primaryRemainingPercent).toFixed(1)),
+        resetsAt: Number.isFinite(cal.resetsAt) && cal.resetsAt > 0
+          ? cal.resetsAt
+          : (bucket.primary?.resetsAt || Math.floor((cal.calibratedAt + FIVE_HOURS_MS) / 1000)),
+      };
+      const calSecondaryBase = Number.isFinite(cal.secondaryRemainingPercent)
+        ? {
+            ...(bucket.secondary || { windowDurationMins: 10080 }),
+            remainingPercent: cal.secondaryRemainingPercent,
+            usedPercent: Number((100 - cal.secondaryRemainingPercent).toFixed(1)),
+          }
+        : bucket.secondary;
+      const pProj = projectWindow(calPrimaryBase, events, cal.calibratedAt, nowMs, budgets.fiveHourBudget, { isWeekly: false });
+      const sProj = calSecondaryBase
+        ? projectWindow(calSecondaryBase, events, cal.calibratedAt, nowMs, budgets.weeklyBudget, { isWeekly: true })
+        : { window: null, liveTracked: false };
+      anyLiveTracked ||= pProj.liveTracked || sProj.liveTracked;
+      return {
+        ...bucket,
+        primary: pProj.window,
+        secondary: sProj.window,
+        exact: false,
+        calibrated: true,
+        estimated: false,
+        liveTracked: pProj.liveTracked || sProj.liveTracked,
+        learnedBudget: budgets.learned ? { fiveHour: budgets.fiveHourBudget, weekly: budgets.weeklyBudget, source: budgets.source } : null,
+      };
+    }
+
+    const primaryIsWeekly = Boolean(bucket.primary?.windowDurationMins && bucket.primary.windowDurationMins > 1440);
+    const pProj = projectWindow(
+      bucket.primary,
+      events,
+      snapshotUpdatedAtMs,
+      nowMs,
+      primaryIsWeekly ? budgets.weeklyBudget : budgets.fiveHourBudget,
+      { isWeekly: primaryIsWeekly },
+    );
+    const sProj = bucket.secondary
+      ? projectWindow(bucket.secondary, events, snapshotUpdatedAtMs, nowMs, budgets.weeklyBudget, { isWeekly: true })
+      : { window: null, liveTracked: false, rolledOver: false };
+    const bucketLiveTracked = pProj.liveTracked || sProj.liveTracked;
+    anyLiveTracked ||= bucketLiveTracked;
+
+    return {
+      ...bucket,
+      primary: pProj.window,
+      secondary: sProj.window,
+      exact: bucket.exact === true,
+      liveTracked: bucketLiveTracked,
+      rolledOver: Boolean(pProj.rolledOver || sProj.rolledOver),
+      learnedBudget: budgets.learned ? { fiveHour: budgets.fiveHourBudget, weekly: budgets.weeklyBudget, source: budgets.source } : null,
+    };
+  });
+
+  return { buckets, anyLiveTracked, learnedBudget: primaryLearnedBudget };
+}
+
 function readExternalQuotaSnapshot(dataDir, nowMs) {
   if (!dataDir) return null;
   try {
@@ -417,8 +733,11 @@ function readExternalQuotaSnapshot(dataDir, nowMs) {
     const stat = fs.statSync(file);
     if (stat.size > 128 * 1024) return null;
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const maxAgeMs = parsed?.source === 'agy-statusline' ? 12 * 3600 * 1000 : 6 * 3600 * 1000;
-    if (nowMs - stat.mtimeMs > maxAgeMs) return null;
+    // Official agy-statusline snapshots remain valid anchors for 7 days (live post-snapshot tracking + rollover keeps them accurate)
+    const maxAgeMs = parsed?.source === 'agy-statusline' ? 7 * 24 * 3600 * 1000 : 6 * 3600 * 1000;
+    const parsedUpdatedMs = Date.parse(parsed?.updatedAt);
+    const anchorMs = Number.isFinite(parsedUpdatedMs) ? parsedUpdatedMs : stat.mtimeMs;
+    if (nowMs - anchorMs > maxAgeMs) return null;
     const buckets = normalizeExternalBuckets(parsed);
     if (!buckets) return null;
     return {
@@ -430,6 +749,7 @@ function readExternalQuotaSnapshot(dataDir, nowMs) {
         ? { planType: textOrNull(parsed.account.planType), authMode: textOrNull(parsed.account.authMode) || 'antigravity' }
         : null,
       updatedAt: textOrNull(parsed.updatedAt) || new Date(stat.mtimeMs).toISOString(),
+      mtimeMs: stat.mtimeMs,
     };
   } catch {
     return null;
@@ -603,10 +923,14 @@ class AntigravityDataSource {
       const hasAnyData = Boolean(external || hookState || local.transcriptCount > 0 || local.today || local.weekly || local.lastTurn);
 
       if (external) {
-        base.buckets = external.buckets;
+        const history = readQuotaHistory(this.dataDir);
+        const projected = projectExternalBuckets(external, local, nowMs, settings, history);
+        base.buckets = projected.buckets;
         base.account = external.account || { planType: 'Antigravity', authMode: 'local' };
         base.sourceKind = external.source === 'agy-statusline' ? 'agy-statusline' : 'quota-snapshot';
-        base.updatedAt = external.updatedAt || base.updatedAt;
+        base.officialSyncedAt = external.updatedAt || null;
+        base.learnedBudget = projected.learnedBudget || null;
+        base.updatedAt = projected.anyLiveTracked ? now.toISOString() : (external.updatedAt || base.updatedAt);
         if (external.activeModel) {
           base.activeModel = external.activeModel;
           if (!base.observedModels.includes(external.activeModel)) base.observedModels.unshift(external.activeModel);
@@ -658,6 +982,9 @@ module.exports = {
   normalizeWindow,
   normalizeCredits,
   normalizeExternalBuckets,
+  learnPoolBudgets,
+  projectExternalBuckets,
+  readQuotaHistory,
   friendlyError,
   dateKey,
   weekRange,

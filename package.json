@@ -1,6 +1,6 @@
 {
   "name": "antigravity-maid-widget",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Antigravity 女仆桌面挂件 · 透明悬浮、本地用量、对话状态与陪伴互动",
   "main": "src/entry.cjs",
   "private": true,

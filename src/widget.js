@@ -761,7 +761,13 @@ function render(value) {
   roll(p?.remainingPercent);
   $('primary-bar').style.width = (Number.isFinite(p?.remainingPercent) ? p.remainingPercent : 0)+'%';
   const basePrimaryLabel = windowName(p?.windowDurationMins);
-  $('primary-label').textContent = bucket?.exact ? t('{label} · 官方实时', { label: basePrimaryLabel }) : bucket?.calibrated ? t('{label}（已校准）', { label: basePrimaryLabel }) : bucket?.estimated ? t('{label}（估算）', { label: basePrimaryLabel }) : basePrimaryLabel;
+  $('primary-label').textContent = bucket?.exact
+    ? t(bucket.liveTracked ? '{label} · 实时追踪' : '{label} · 官方实时', { label: basePrimaryLabel })
+    : bucket?.calibrated
+      ? t('{label}（已校准）', { label: basePrimaryLabel })
+      : bucket?.estimated
+        ? t('{label}（估算）', { label: basePrimaryLabel })
+        : basePrimaryLabel;
   $('secondary').textContent = s ? `${windowName(s.windowDurationMins)} ${s.remainingPercent ?? '--'}%` : t('无第二窗口');
   $('bubble').classList.toggle('warning', Number.isFinite(p?.remainingPercent) && p.remainingPercent < 20);
   const disconnected = !p || !!data.stale || !['live','demo','partial'].includes(data.status);
@@ -769,7 +775,11 @@ function render(value) {
   document.querySelector('.headline').classList.toggle('quota-shimmer', Number.isFinite(p?.remainingPercent) && !disconnected);
   $('connection').className = 'connection ' + (['live','demo'].includes(data.status) ? 'live' : 'offline');
   const time = data.updatedAt ? new Date(data.updatedAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}) : '';
-  const statusText = value.demo ? t('演示数据 · 不代表真实账户') : data.stale ? t('连接异常 · 显示 {time} 的上次额度', {time}) : t(data.error || (data.status === 'connecting' ? '正在读取本机 Antigravity…' : t('每 {seconds} 秒自动刷新 · {time} 更新', {seconds:value.settings.refreshSeconds, time})));
+  const officialTime = data.officialSyncedAt ? new Date(data.officialSyncedAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}) : '';
+  const baseStatus = value.demo ? t('演示数据 · 不代表真实账户') : data.stale ? t('连接异常 · 显示 {time} 的上次额度', {time}) : t(data.error || (data.status === 'connecting' ? '正在读取本机 Antigravity…' : t('每 {seconds} 秒自动刷新 · {time} 更新', {seconds:value.settings.refreshSeconds, time})));
+  const statusText = officialTime && !value.demo && !data.error
+    ? `${baseStatus}\n${t('官方基准同步于 {time} · 新对话消耗实时追踪中', { time: officialTime })}`
+    : baseStatus;
   $('connection').title = statusText;
   $('connection').setAttribute('aria-label',statusText);
   if (!conversationVisible && !['accounts','resetForecast','chat'].includes(mode)) $('bubble').title = statusText + '\n' + t('点击刷新，按住拖动；使用左右箭头切换内容');

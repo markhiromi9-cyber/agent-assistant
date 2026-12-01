@@ -49,7 +49,7 @@ function classifyBucketKey(rawKey, entry, nowMs) {
   const isWeekly = /week|7d|10080/i.test(lower) || (remainingSecs !== null && remainingSecs > 24 * 3600);
   const family = /claude|sonnet|opus|anthropic/i.test(lower)
     ? 'claude'
-    : /gpt|openai|partner|third[-_]?party/i.test(lower)
+    : /(?:^|[-_])3p(?:$|[-_])|gpt|openai|partner|third[-_]?party/i.test(lower)
       ? 'partner'
       : /credit|g1/i.test(lower)
         ? 'credits'
@@ -63,7 +63,7 @@ function familyDisplayName(family, fallbackKey) {
   switch (family) {
     case 'gemini': return 'Gemini 官方额度';
     case 'claude': return 'Claude 官方额度';
-    case 'partner': return 'Partner 官方额度';
+    case 'partner': return 'Claude & GPT 官方额度';
     default: return fallbackKey || 'Antigravity 官方额度';
   }
 }
@@ -166,8 +166,19 @@ function parseStatusLinePayload(payload, now = new Date()) {
   const modelDisplayName = textOrNull(modelObj?.display_name || modelObj?.displayName);
 
   const ctxObj = payload.context_window && typeof payload.context_window === 'object' ? payload.context_window : null;
+  let usedTokens = null;
+  if (ctxObj) {
+    if (ctxObj.current_usage && typeof ctxObj.current_usage === 'object') {
+      const inp = finiteNumber(ctxObj.current_usage.input_tokens) || 0;
+      const cacheRead = finiteNumber(ctxObj.current_usage.cache_read_input_tokens ?? ctxObj.current_usage.cache_read_tokens) || 0;
+      const cacheCreate = finiteNumber(ctxObj.current_usage.cache_creation_input_tokens) || 0;
+      usedTokens = inp + cacheRead + cacheCreate;
+    } else {
+      usedTokens = finiteNumber(ctxObj.current_usage) ?? finiteNumber(ctxObj.total_input_tokens);
+    }
+  }
   const contextWindow = ctxObj ? {
-    usedTokens: finiteNumber(ctxObj.current_usage ?? ctxObj.total_input_tokens),
+    usedTokens,
     windowTokens: finiteNumber(ctxObj.context_window_size),
     usedPercent: finiteNumber(ctxObj.used_percentage),
   } : null;
@@ -188,6 +199,48 @@ function parseStatusLinePayload(payload, now = new Date()) {
   };
 }
 
+function appendQuotaHistory(snapshot, dataDir = resolveDataDir()) {
+  if (!snapshot || !Array.isArray(snapshot.buckets) || !snapshot.buckets.length) return;
+  const updatedAtMs = Date.parse(snapshot.updatedAt) || Date.now();
+  const buckets = {};
+  for (const b of snapshot.buckets) {
+    if (!b || typeof b.id !== 'string') continue;
+    buckets[b.id] = {
+      primaryRemaining: finiteNumber(b.primary?.remainingPercent),
+      primaryResetsAt: finiteNumber(b.primary?.resetsAt),
+      primaryWindowMins: finiteNumber(b.primary?.windowDurationMins),
+      secondaryRemaining: finiteNumber(b.secondary?.remainingPercent),
+      secondaryResetsAt: finiteNumber(b.secondary?.resetsAt),
+      secondaryWindowMins: finiteNumber(b.secondary?.windowDurationMins),
+    };
+  }
+  const entry = { updatedAtMs, buckets };
+  const file = path.join(dataDir, 'quota-history.json');
+  let history = [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (Array.isArray(parsed)) history = parsed.filter(item => item && Number.isFinite(item.updatedAtMs) && item.buckets);
+  } catch {}
+
+  const last = history[history.length - 1];
+  const sameValues = last && JSON.stringify(last.buckets) === JSON.stringify(entry.buckets);
+  if (sameValues && Math.abs(entry.updatedAtMs - last.updatedAtMs) < 5 * 60 * 1000) {
+    return;
+  }
+  if (last && Math.abs(entry.updatedAtMs - last.updatedAtMs) < 30 * 1000) {
+    history[history.length - 1] = entry;
+  } else {
+    history.push(entry);
+  }
+  // Keep at most 30 numeric calibration points within the last 14 days
+  const cutoff = updatedAtMs - 14 * 86400 * 1000;
+  history = history.filter(item => item.updatedAtMs >= cutoff).slice(-30);
+
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(history, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+
 function writeQuotaSnapshot(snapshot, dataDir = resolveDataDir()) {
   if (!snapshot) return null;
   fs.mkdirSync(dataDir, { recursive: true });
@@ -195,6 +248,7 @@ function writeQuotaSnapshot(snapshot, dataDir = resolveDataDir()) {
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2) + '\n', { mode: 0o600 });
   fs.renameSync(tmp, target);
+  try { appendQuotaHistory(snapshot, dataDir); } catch {}
   return target;
 }
 
@@ -234,10 +288,26 @@ async function runFromStdin() {
   if (!raw) return;
   let payload;
   try { payload = JSON.parse(raw); } catch { return; }
-  const snapshot = parseStatusLinePayload(payload);
-  if (!snapshot) return;
   const dataDir = resolveDataDir();
+  const snapshot = parseStatusLinePayload(payload);
+  if (!snapshot) {
+    // Record non-sensitive schema keys so we can diagnose unexpected agy payload shapes.
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      const quotaKeys = payload?.quota && typeof payload.quota === 'object'
+        ? Object.fromEntries(Object.entries(payload.quota).map(([k, v]) => [k, v && typeof v === 'object' ? Object.keys(v) : typeof v]))
+        : null;
+      fs.writeFileSync(path.join(dataDir, 'statusline-last-seen.json'), JSON.stringify({
+        receivedAt: new Date().toISOString(),
+        topKeys: payload && typeof payload === 'object' ? Object.keys(payload) : [],
+        quotaType: payload?.quota === undefined ? 'missing' : (payload.quota === null ? 'null' : (Array.isArray(payload.quota) ? 'array' : typeof payload.quota)),
+        quotaKeys,
+      }, null, 2) + '\n', 'utf8');
+    } catch {}
+    return;
+  }
   writeQuotaSnapshot(snapshot, dataDir);
+  try { fs.unlinkSync(path.join(dataDir, 'statusline-last-seen.json')); } catch {}
   await notifyWidget(dataDir);
   if (process.argv.includes('--print')) {
     const p = snapshot.buckets[0]?.primary;

@@ -18,10 +18,10 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 - **Starcat Fragile Avatar + Custom Character Library**:
   - Built-in transparent **星喵-脆皮** (*Starcat · Fragile*) sprite with matching pastel lavender-berry bubble palette and multi-size app/tray icons.
   - Supports multi-file import of custom PNG/WebP/GIF/JPG characters with automatic pixel-color theme matching.
-- **100% Exact Official Quota Sync (via `agy` `statusLine` Hook) + Local Telemetry**:
-  - One-click **Official Live Quota Sync** in Settings (or `npm run install:statusline`) connects to the documented Antigravity CLI (`agy`) `statusLine` JSON hook (`~/.gemini/antigravity-cli/settings.json` with `stack_with_default: true`), streaming exact server-side `remaining_fraction` and `reset_in_seconds` directly into the widget!
-  - Incrementally reads local transcripts across `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-ide/brain`, and `~/.gemini/antigravity-cli/brain` (counting real `input_tokens + cache_read_tokens` context usage, today/week/last-turn totals, and weighted fallback estimates with in-app calibration).
-  - Plays a cheerful bounce + audio cue ("duang!") whenever a new turn completes.
+- **Always-Accurate Hybrid Official Quota Sync (`agy statusLine` + Self-Learning Live Tracker)**:
+  - One-click **Official Live Quota Sync** in Settings (or `npm run install:statusline`) connects to the documented Antigravity CLI (`agy`) `statusLine` JSON hook (`~/.gemini/antigravity-cli/settings.json` with `stack_with_default: true`), streaming exact server-side Gemini & Claude/GPT (`3p`) 5-hour/weekly quotas and reset timers.
+  - **Self-Learning Continuity When `agy` Is Closed**: automatically calibrates your account's real 5h/weekly token capacity from official snapshots (`quota-history.json` + window telemetry), continuously tracks new Antigravity 2.0/IDE turns in real time after `agy` exits, and cleanly rolls over expired 5-hour/weekly reset windows.
+  - Incrementally reads local transcripts across `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-ide/brain`, and `~/.gemini/antigravity-cli/brain` (real `input_tokens + cache_read_tokens` context usage, today/week/last-turn totals, and turn-completion "duang!" alerts).
 - **Conversation Inspector**:
   - Auto-detects the active conversation (via Antigravity hooks or latest transcript) or lets you manually pick from up to 30 recent local conversations.
   - Displays project/workspace name, real context window usage (`input_tokens / context_window`), Git uncommitted file count, and recorded compaction count.
