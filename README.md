@@ -30,8 +30,8 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
   - Displays project/workspace name, real context window usage, Git uncommitted file count, and recorded compaction count.
 - **Window & Desktop Integration**:
   - Optional **Launch with Antigravity** (Windows background helper) and **Stay inside the Antigravity window** (follows Antigravity Desktop / IDE bounds and minimize/restore state).
-- **Autonomous Desktop Wandering (`v0.6.0`)**:
-  - Toggle **🐾 Autonomous Desktop Wandering** in **Settings → Interaction & Sound**, the system tray menu, or via MCP (`play_with_maid` / `control_widget`): Starcat strolls smoothly along the bottom edge of your screen with a playful trotting gait, trailing pastel `🐾` paw prints, and smooth midpoint mirror flipping.
+- **Autonomous Desktop Wandering + Custom 4-Frame Walk Cycle (`v0.6.1`)**:
+  - Toggle **🐾 Autonomous Desktop Wandering** in **Settings → Interaction & Sound**, the system tray menu, or via MCP (`play_with_maid` / `control_widget`): Starcat stands up from her sitting pose into a bespoke **4-frame transparent walking animation** facing her real travel direction, with speed-matched stride cadence, trailing pastel `🐾` paw prints, and smooth sit-down transitions when resting.
   - Politely pauses the instant your mouse hovers over her or her bubble, rests after manual drags, and auto-pauses during sleep or stay-inside-window mode. Choose from **Slow**, **Cozy**, or **Lively** speeds.
 - **Live Agent States, Idle Sleep & Drag-and-Drop File Eater (`v0.5.0`)**:
   - **Real-Time Agent Presence**: Reacts to Antigravity lifecycle hooks (`PreInvocation` / `PostInvocation` / `Stop`) with an animated **⚡ Working** sway badge while tools run and a sparkle celebration on turn completion.

@@ -11,7 +11,17 @@ const MAX_CHARACTERS = 500;
 const EXTENSIONS = new Set(['.png', '.webp', '.jpg', '.jpeg', '.gif']);
 const CUSTOM_ID = /^custom-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const BUILT_INS = Object.freeze([
-  { id: 'starcat-fragile', name: '星喵-脆皮', file: 'characters/starcat-fragile.png' },
+  {
+    id: 'starcat-fragile',
+    name: '星喵-脆皮',
+    file: 'characters/starcat-fragile.png',
+    walkFiles: [
+      'characters/starcat-fragile-walk-1.png',
+      'characters/starcat-fragile-walk-2.png',
+      'characters/starcat-fragile-walk-3.png',
+      'characters/starcat-fragile-walk-4.png',
+    ],
+  },
 ]);
 
 function libraryError(code, message, cause) {
@@ -164,11 +174,18 @@ class CharacterLibrary {
 
   _entry(record, builtIn) {
     const file = this._pathFor(record, builtIn);
+    const walkUrls = builtIn && Array.isArray(record.walkFiles)
+      ? record.walkFiles
+        .map(rel => path.join(this.assetRoot, rel))
+        .filter(walkFile => this._available(walkFile, true))
+        .map(walkFile => pathToFileURL(walkFile).href)
+      : [];
     return {
       id: record.id,
       name: builtIn ? this.nameOverrides[record.id] || record.name : record.name,
       nameCustomized: builtIn && Object.hasOwn(this.nameOverrides, record.id),
       url: pathToFileURL(file).href,
+      walkUrls,
       builtIn,
       available: this._available(file, builtIn),
     };

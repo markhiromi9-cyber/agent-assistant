@@ -102,7 +102,7 @@ function state() {
     wandering: currentWandering(),
     demo: demoMode, version: app.getVersion(), characters, followSupported, followError: t(followError),
     windowContainment: windowModeState(), cornerDock: dock, visualPose: visualPoseState(dock),
-    activeCharacterId: active.id, characterUrl: active.url, characterName: i18n.characterName(active),
+    activeCharacterId: active.id, characterUrl: active.url, walkUrls: active.walkUrls || [], characterName: i18n.characterName(active),
   };
 }
 function broadcast() {

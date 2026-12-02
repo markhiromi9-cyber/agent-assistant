@@ -1,7 +1,7 @@
 {
   "name": "antigravity-maid-widget",
   "displayName": "Antigravity Maid Widget",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Control and play with your local Antigravity desktop maid widget: autonomous desktop wandering, live weather & PC vitals, ambient focus white noise, quick todos, coding fortunes, RPS, dice/lunch picker, fish snacks, file eater, and Pomodoro timer.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [

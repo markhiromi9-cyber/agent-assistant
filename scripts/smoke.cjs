@@ -52,6 +52,7 @@ app.whenReady().then(async () => {
     visualPose: { offset: { x: 0, y: 0 }, moving: false },
     activeCharacterId: active.id,
     characterUrl: active.url,
+    walkUrls: active.walkUrls || [],
     characterName: active.name,
   };
 
@@ -176,6 +177,15 @@ app.whenReady().then(async () => {
     await waitUntil(widgetWin, `!document.getElementById('phrase-view').hidden && document.getElementById('phrase').textContent.length > 0`);
     await new Promise(r => setTimeout(r, 350));
     fs.writeFileSync(path.join(screenshotDir, 'widget-phrase.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    // Simulate active strolling so we also verify & preview the 4-frame walk sprite cycle in-widget!
+    demoState.wandering = { enabled: true, active: true, phase: 'strolling', direction: -1 };
+    widgetWin.webContents.send('state', demoState);
+    await waitUntil(widgetWin, `document.getElementById('widget').classList.contains('has-walk-sprites') && document.getElementById('maid-image').src.includes('starcat-fragile-walk-') && document.getElementById('maid-image').complete`);
+    await new Promise(r => setTimeout(r, 250));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-walk.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+    demoState.wandering = { enabled: false, active: false, phase: 'paused', direction: 0 };
+    widgetWin.webContents.send('state', demoState);
   }
 
   // 2. Test settings window (settings.html)

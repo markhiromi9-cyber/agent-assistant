@@ -485,10 +485,14 @@ function render(value) {
     }
   }
   updatePageNavigation();
-  if ($('maid-image').src !== value.characterUrl) $('maid-image').src = value.characterUrl;
+  preloadWalkSprites(value.walkUrls);
+  if (!walkSpritePlaying && $('maid-image').src !== value.characterUrl) $('maid-image').src = value.characterUrl;
   $('maid-image').alt = value.characterName || t('桌面女仆形象');
   $('widget').classList.toggle('is-mirrored', value.settings.mirror);
-  mirrorFlip?.setMirrored(value.settings.mirror, { initial });
+  const walkFaceRight = value.wandering?.active === true && Array.isArray(value.walkUrls) && value.walkUrls.length > 0 && value.wandering.direction !== 0
+    ? value.wandering.direction > 0
+    : value.settings.mirror;
+  mirrorFlip?.setMirrored(walkFaceRight, { initial });
   $('widget').classList.toggle('is-corner-peeking', value.cornerDock?.peeking === true);
   applyVisualPose(value);
   $('demo-label').hidden = !value.demo;
@@ -879,13 +883,68 @@ function renderAmbientUi() {
 }
 
 let wanderPawTimer = null;
-function syncWanderPawTrail(active, direction) {
+let walkSpriteTimer = null;
+let walkSpritePlaying = false;
+let walkSpriteFrame = 0;
+let walkSpriteSpeedMs = 0;
+let preloadedWalkKey = '';
+const preloadedWalkCache = [];
+
+function preloadWalkSprites(urls) {
+  const list = Array.isArray(urls) ? urls.filter(Boolean) : [];
+  const key = list.join('|');
+  if (key === preloadedWalkKey) return;
+  preloadedWalkKey = key;
+  preloadedWalkCache.length = 0;
+  for (const url of list) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    preloadedWalkCache.push(img);
+  }
+}
+
+function syncWalkSpriteAnimation(value, wandering) {
+  const walkUrls = Array.isArray(value?.walkUrls) ? value.walkUrls.filter(Boolean) : [];
+  const shouldPlay = wandering && walkUrls.length > 0;
+  $('widget').classList.toggle('has-walk-sprites', shouldPlay);
+  const speedMap = { slow: 210, cozy: 155, lively: 115 };
+  const frameMs = speedMap[value?.settings?.wanderSpeed] || 155;
+
+  if (shouldPlay) {
+    if (!walkSpritePlaying || walkSpriteSpeedMs !== frameMs) {
+      clearInterval(walkSpriteTimer);
+      walkSpritePlaying = true;
+      walkSpriteSpeedMs = frameMs;
+      walkSpriteFrame = walkSpriteFrame % walkUrls.length;
+      if ($('maid-image').src !== walkUrls[walkSpriteFrame]) $('maid-image').src = walkUrls[walkSpriteFrame];
+      walkSpriteTimer = setInterval(() => {
+        const activeUrls = Array.isArray(current?.walkUrls) ? current.walkUrls.filter(Boolean) : [];
+        if (document.hidden || !walkSpritePlaying || !activeUrls.length) return;
+        walkSpriteFrame = (walkSpriteFrame + 1) % activeUrls.length;
+        $('maid-image').src = activeUrls[walkSpriteFrame];
+      }, frameMs);
+    }
+  } else if (walkSpritePlaying) {
+    clearInterval(walkSpriteTimer);
+    walkSpriteTimer = null;
+    walkSpritePlaying = false;
+    walkSpriteSpeedMs = 0;
+    walkSpriteFrame = 0;
+    if (value?.characterUrl && $('maid-image').src !== value.characterUrl) {
+      $('maid-image').src = value.characterUrl;
+    }
+  }
+}
+
+function syncWanderPawTrail(active) {
   if (active && !wanderPawTimer) {
     wanderPawTimer = setInterval(() => {
       if (document.hidden || current?.wandering?.active !== true) return;
       const mirrored = $('widget').classList.contains('is-mirrored');
       const footX = mirrored ? 155 : 225;
-      const trailOffset = (direction || 1) > 0 ? -34 : 34;
+      const dir = current?.wandering?.direction || 1;
+      const trailOffset = dir > 0 ? -34 : 34;
       spawnParticles('paw', { x: footX + trailOffset, y: 446 });
     }, 960);
   } else if (!active && wanderPawTimer) {
@@ -901,6 +960,7 @@ function renderCompanionPresenceState(value) {
   $('widget').classList.toggle('is-sleeping', sleeping);
   $('widget').classList.toggle('is-agent-working', working && !sleeping);
   $('widget').classList.toggle('is-wandering', wandering);
+  syncWalkSpriteAnimation(value, wandering);
   syncWanderPawTrail(wandering, value?.wandering?.direction || 0);
   const badge = $('maid-status-badge');
   if (!badge) return;

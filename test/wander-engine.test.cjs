@@ -126,3 +126,16 @@ test('settings persist autoWander and wanderSpeed; MCP exposes wander tool mode'
     server.close();
   }
 });
+
+test('CharacterLibrary bundles 4 transparent walk animation sprites for starcat-fragile', () => {
+  const { CharacterLibrary } = require('../src/character-library.cjs');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-walk-lib-'));
+  const assetRoot = path.resolve(__dirname, '..', 'assets');
+  const lib = new CharacterLibrary({ dataDir, assetRoot });
+  const starcat = lib.get('starcat-fragile');
+  assert.ok(Array.isArray(starcat.walkUrls));
+  assert.equal(starcat.walkUrls.length, 4);
+  for (let i = 1; i <= 4; i++) {
+    assert.ok(starcat.walkUrls[i - 1].endsWith(`starcat-fragile-walk-${i}.png`));
+  }
+});
