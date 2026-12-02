@@ -8,9 +8,9 @@
 
 ## 界面预览
 
-| 实时时间与天气 | 星喵游乐场（运势 / 猜拳 / 投喂） | 专注番茄钟 | 设置与星喵形象库 |
+| 实时时间与天气 | 桌面小助手（监控 · 白噪音 · 便签） | 星喵游乐场（运势 · 猜拳 · 投喂） | 专注番茄钟 |
 | --- | --- | --- | --- |
-| [<img src="docs/screenshots/widget-weather.png" width="195" alt="星喵女仆时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="星喵游乐场：今日运势、骰子、今天吃什么、猜拳与投喂">](docs/screenshots/widget-fun.png) | [<img src="docs/screenshots/widget-pomodoro.png" width="195" alt="星喵专注番茄钟气泡">](docs/screenshots/widget-pomodoro.png) | [<img src="docs/screenshots/settings-appearance.png" width="210" alt="外观与形象库设置页">](docs/screenshots/settings-appearance.png) |
+| [<img src="docs/screenshots/widget-weather.png" width="195" alt="星喵女仆时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="桌面小助手：实时 CPU 内存监控、白噪音电台与极速便签">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="星喵游乐场：今日运势、骰子、今天吃什么、猜拳与投喂">](docs/screenshots/widget-fun.png) | [<img src="docs/screenshots/widget-pomodoro.png" width="195" alt="星喵专注番茄钟气泡">](docs/screenshots/widget-pomodoro.png) |
 
 ## 核心功能
 
@@ -29,7 +29,14 @@
   - 实时显示所属项目/工作区、真实上下文占用百分比、Git 未提交文件数与压缩次数。
 - **窗口跟随与内嵌**：
   - 支持 **跟随 Antigravity 桌面端** 自动启停与 **固定在 Antigravity 窗口内** 显示（随主窗口移动、最小化与恢复）。
-- **星喵游乐场与趣味互动（`v0.4.0` 新增）**：
+- **Agent 状态联动、闲置打盹、文件吞食与桌面小助手（`v0.5.0` 新增）**：
+  - **Agent 实时状态与自动打盹**：接入 Antigravity Hook，调用工具时显示「⚡ 工作中」微晃动画，完成时欢呼撒花；离开电脑 5 分钟后自动进入「💤 打盹模式」飘出 `zZz`，动鼠标即刻醒来（可在设置开关）。
+  - **拖放文件投喂（安全移入回收站）**：把桌面或文件夹里不要的文件直接拖到星喵身上，星喵会张嘴吃掉并安全移入系统回收站（`shell.trashItem`，内置系统目录保护），同时获得 `+5 XP` 亲密度。
+  - **「桌面小助手」3 合 1 气泡页**：
+    - **💻 电脑性能监控**：实时显示 CPU 占用、内存用量与开机时长，高负载自动弹出过热/内存提醒。
+    - **🎧 专注白噪音小电台**：纯 Web Audio 实时合成 **🌧️ 雨声 / 🌊 海浪 / 🔥 壁炉 / ☕ 咖啡**（零音频体积占用），切回时钟页继续后台播放并显示小角标。
+    - **📝 极速待办便签**：气泡内随手记录与勾选小任务（完成一项 `+4 XP` 撒花），配合可配置的 **喝水护眼定时提醒** 与分时段问候。
+- **星喵游乐场与趣味互动（`v0.4.0`）**：
   - **今日码农运势 & 决策小玩具**：每日一签（大吉～摸鱼吉、宜/忌提示、支持改运重抽），内置 **🎲 D20 骰子**、**🪙 决策硬币** 与拯救选择困难症的 **🍜 今天吃什么**。
   - **石头剪刀布猜拳**：直接在气泡里和星喵对决，记录连胜与历史战绩，触发专属俏皮反应。
   - **摸头粒子特效、连击彩蛋与亲密度养成**：轻点星喵飘出主题配色爱心/星光粒子（可在「设置 → 交互与声音」随时开关），连续轻戳触发 `3 / 8 / 15` 连击彩蛋；可**投喂小鱼干 🐟 / 猫薄荷 🌿** 提升亲密度等级（`Lv.1–Lv.99` 及专属称号，保存在本机 `~/.antigravity-maid-widget/fun-state.json`）。
@@ -39,7 +46,7 @@
   - 提供 **`get_widget_status`**、**`control_widget`**（`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `settings`）以及全新的 **`play_with_maid`** 娱乐工具，可在 Antigravity 对话中直接让星喵抽签、掷骰子、选午饭、猜拳、喂小鱼干、开番茄钟或撒花庆祝。
   - 本地仅监听 `127.0.0.1` 回环地址并使用每次启动随机生成的 Bearer Token（保存在 `~/.antigravity-maid-widget/control.json`）。
 - **气泡自由排序与伴侣聊天**：
-  - 8 页核心气泡（**时间与天气**、**星喵游乐场**、**专注番茄钟**、**对话状态**、**今日用量**、**本周用量**、**最近一轮**、**女仆台词**）支持拖拽排序（SortableJS）、单独隐藏与星标设启动默认页；内置可选的桌宠聊天与长期记忆管理面板。
+  - 9 页核心气泡（**时间与天气**、**桌面小助手**、**星喵游乐场**、**专注番茄钟**、**对话状态**、**今日用量**、**本周用量**、**最近一轮**、**女仆台词**）支持拖拽排序（SortableJS）、单独隐藏与星标设启动默认页；内置可选的桌宠聊天与长期记忆管理面板。
 
 ## 快速开始
 

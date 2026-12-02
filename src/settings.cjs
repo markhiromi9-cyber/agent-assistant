@@ -18,6 +18,9 @@ const DEFAULTS = Object.freeze({
   clickThrough: false,
   sound: true,
   petParticles: true,
+  fileEater: true,
+  idleSleep: true,
+  hydrationMinutes: 45,
   interactionSound: defaultInteractionSound,
   autoStart: false,
   followAntigravity: true,
@@ -49,7 +52,7 @@ const DEFAULTS = Object.freeze({
   ],
 });
 
-const MODES = ['weather', 'fun', 'pomodoro', 'conversation', 'today', 'week', 'lastTurn', 'phrase'];
+const MODES = ['weather', 'desk', 'fun', 'pomodoro', 'conversation', 'today', 'week', 'lastTurn', 'phrase'];
 
 function clamp(value, min, max, fallback) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
@@ -62,9 +65,10 @@ function sanitize(input = {}) {
   if (typeof input.chatModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(input.chatModel)) s.chatModel = input.chatModel;
   if (['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(input.chatReasoningEffort)) s.chatReasoningEffort = input.chatReasoningEffort;
   if (typeof input.chatApiKey === 'string') s.chatApiKey = input.chatApiKey.trim().slice(0, 256);
-  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'petParticles', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
+  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'petParticles', 'fileEater', 'idleSleep', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
     if (typeof input[key] === 'boolean') s[key] = input[key];
   }
+  if ([0, 30, 45, 60, 90].includes(Number(input.hydrationMinutes))) s.hydrationMinutes = Number(input.hydrationMinutes);
   s.scale = clamp(input.scale, 0.6, 1.6, DEFAULTS.scale);
   s.peekSidePercent = Math.round(clamp(input.peekSidePercent, 0, 200, DEFAULTS.peekSidePercent));
   s.peekBottomPercent = Math.round(clamp(input.peekBottomPercent, 0, 200, DEFAULTS.peekBottomPercent));

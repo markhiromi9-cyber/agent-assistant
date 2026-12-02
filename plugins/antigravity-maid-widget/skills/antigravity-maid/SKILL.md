@@ -16,5 +16,7 @@ Use the `antigravity-maid-widget` MCP server tools when the user asks about or w
   - `{"mode": "feed", "snack": "fish" | "catnip"}` — feed Starcat a snack to boost affection XP with heart particles.
   - `{"mode": "celebrate"}` — trigger a celebratory sparkle burst and happy bounce.
   - `{"mode": "pomodoro", "minutes": 25}` — start a desktop Pomodoro focus/break timer (or `minutes: 0` to reset).
+  - `{"mode": "ambient", "preset": "rain" | "ocean" | "fire" | "cafe" | "off", "volume": 0.4}` — play or stop synthesized focus white noise right from the desktop companion.
+  - `{"mode": "todo", "text": "Review PR #42"}` — pin a quick checklist task to Starcat's Desk Helper bubble.
 
 If the tool reports that the desktop widget is not running, let the user know they can launch it from their desktop shortcut or via `start.cmd` / `npm start`.

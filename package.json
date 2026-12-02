@@ -1,7 +1,7 @@
 {
   "name": "antigravity-maid-widget",
-  "version": "0.4.0",
-  "description": "Antigravity 女仆桌面挂件 · 透明悬浮、时间天气、趣味小游戏、番茄钟与陪伴互动",
+  "version": "0.5.0",
+  "description": "Antigravity 女仆桌面挂件 · 时间天气、系统监控、白噪音电台、文件吞食、番茄钟与星喵游乐场",
   "main": "src/entry.cjs",
   "private": true,
   "license": "MIT",

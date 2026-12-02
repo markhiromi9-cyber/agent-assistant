@@ -174,6 +174,7 @@ function defaultPersisted(nowMs = Date.now()) {
     xp: 0,
     pats: 0,
     snacks: 0,
+    filesEaten: 0,
     rpsWins: 0,
     rpsLosses: 0,
     rpsDraws: 0,
@@ -185,6 +186,7 @@ function defaultPersisted(nowMs = Date.now()) {
     fortuneDate: today,
     fortuneReroll: 0,
     lastFeedAt: 0,
+    todos: [],
   };
 }
 
@@ -195,6 +197,7 @@ function sanitizePersisted(raw, nowMs = Date.now()) {
   base.xp = num(raw.xp);
   base.pats = num(raw.pats);
   base.snacks = num(raw.snacks);
+  base.filesEaten = num(raw.filesEaten);
   base.rpsWins = num(raw.rpsWins);
   base.rpsLosses = num(raw.rpsLosses);
   base.rpsDraws = num(raw.rpsDraws);
@@ -211,7 +214,22 @@ function sanitizePersisted(raw, nowMs = Date.now()) {
     base.fortuneReroll = num(raw.fortuneReroll, 999);
   }
   base.lastFeedAt = num(raw.lastFeedAt, Number.MAX_SAFE_INTEGER);
+  if (Array.isArray(raw.todos)) {
+    base.todos = raw.todos
+      .filter(item => item && typeof item.id === 'string' && typeof item.text === 'string' && item.text.trim())
+      .slice(0, 12)
+      .map(item => ({ id: item.id.slice(0, 32), text: item.text.trim().slice(0, 60), done: item.done === true }));
+  }
   return base;
+}
+
+function timeGreeting(nowMs = Date.now()) {
+  const h = new Date(nowMs).getHours();
+  if (h >= 5 && h < 11) return { period: 'morning', zh: '早安喵！今天也要写出优雅代码 ☀️', en: 'Good morning! Let’s write clean code today ☀️' };
+  if (h >= 11 && h < 14) return { period: 'noon', zh: '午安～记得好好吃饭午休一会喵 🍱', en: 'Lunchtime~ Don’t forget to eat & recharge 🍱' };
+  if (h >= 14 && h < 18) return { period: 'afternoon', zh: '下午茶时间到，喝口水伸个懒腰喵 ☕', en: 'Afternoon break — sip water & stretch ☕' };
+  if (h >= 18 && h < 23) return { period: 'evening', zh: '晚上好喵！收工前记得提交代码 🌆', en: 'Good evening! Remember to commit before wrapping up 🌆' };
+  return { period: 'night', zh: '夜深啦，早点休息别硬刚 Bug 喵 🌙', en: 'It’s late! Rest up — bugs can wait till morning 🌙' };
 }
 
 class FunEngine {
@@ -325,6 +343,7 @@ class FunEngine {
       stats: {
         pats: this.data.pats,
         snacks: this.data.snacks,
+        filesEaten: this.data.filesEaten,
         rpsWins: this.data.rpsWins,
         rpsLosses: this.data.rpsLosses,
         rpsDraws: this.data.rpsDraws,
@@ -333,6 +352,8 @@ class FunEngine {
         pomodoroTotal: this.data.pomodoroTotal,
         pomodoroToday: this.data.pomodoroToday,
       },
+      todos: this.data.todos.map(item => ({ ...item })),
+      greeting: timeGreeting(this.now()),
       fortune,
       pomodoro: { ...this.pomodoro },
       lastRps: this.lastRps ? { ...this.lastRps } : null,
@@ -538,6 +559,59 @@ class FunEngine {
     return this.snapshot();
   }
 
+  recordFileEat(count = 1) {
+    const n = Math.max(1, Math.min(50, Math.floor(Number(count) || 1)));
+    this._rollDateIfNeeded();
+    this.data.filesEaten += n;
+    this.data.xp += n * 5;
+    this._save();
+    const snap = this.snapshot();
+    this._emit();
+    return { eaten: n, xpGain: n * 5, state: snap };
+  }
+
+  addTodo(text) {
+    const clean = typeof text === 'string' ? text.trim().replace(/\s+/g, ' ').slice(0, 60) : '';
+    if (!clean) throw new Error('EMPTY_TODO');
+    if (this.data.todos.length >= 12) this.data.todos.shift();
+    const item = { id: `t${this.now().toString(36)}${Math.floor(this.random() * 1000)}`, text: clean, done: false };
+    this.data.todos.push(item);
+    this._save();
+    const snap = this.snapshot();
+    this._emit();
+    return { item, state: snap };
+  }
+
+  toggleTodo(id) {
+    const item = this.data.todos.find(x => x.id === id);
+    if (!item) return { item: null, completed: false, state: this.snapshot() };
+    item.done = !item.done;
+    if (item.done) this.data.xp += 4;
+    this._save();
+    const snap = this.snapshot();
+    this._emit();
+    return { item: { ...item }, completed: item.done, state: snap };
+  }
+
+  removeTodo(id) {
+    const before = this.data.todos.length;
+    this.data.todos = this.data.todos.filter(x => x.id !== id);
+    if (this.data.todos.length !== before) this._save();
+    const snap = this.snapshot();
+    this._emit();
+    return { removed: this.data.todos.length !== before, state: snap };
+  }
+
+  clearDoneTodos() {
+    const before = this.data.todos.length;
+    this.data.todos = this.data.todos.filter(x => !x.done);
+    const cleared = before - this.data.todos.length;
+    if (cleared > 0) this._save();
+    const snap = this.snapshot();
+    this._emit();
+    return { cleared, state: snap };
+  }
+
   close() {
     this.closed = true;
     this._clearPomodoroTimer();
@@ -550,6 +624,7 @@ module.exports = {
   drawFortune,
   judgeRps,
   localDateKey,
+  timeGreeting,
   RPS_CHOICES,
   MEAL_OPTIONS,
 };

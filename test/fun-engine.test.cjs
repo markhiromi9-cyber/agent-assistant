@@ -158,9 +158,67 @@ test('MCP server exposes play_with_maid, validates inputs, and dispatches to /fu
     assert.equal(received[0].body.mode, 'fortune');
     assert.equal(received[0].body.reroll, true);
     assert.equal(received[0].body.switchPage, 'fun');
+
+    const amb = await mcp.dispatch({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'play_with_maid', arguments: { mode: 'ambient', preset: 'rain', volume: 0.4 } },
+    });
+    assert.equal(amb.result.isError, undefined);
+    assert.equal(received[1].body.mode, 'ambient');
+    assert.equal(received[1].body.preset, 'rain');
+    assert.equal(received[1].body.switchPage, 'desk');
+
+    const td = await mcp.dispatch({
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: { name: 'play_with_maid', arguments: { mode: 'todo', text: 'Ship v0.5.0' } },
+    });
+    assert.equal(td.result.isError, undefined);
+    assert.equal(received[2].body.mode, 'todo-add');
+    assert.equal(received[2].body.text, 'Ship v0.5.0');
   } finally {
     if (prevHome === undefined) delete process.env.ANTIGRAVITY_MAID_HOME;
     else process.env.ANTIGRAVITY_MAID_HOME = prevHome;
     server.close();
   }
+});
+
+test('FunEngine manages todos, file-eater XP, greetings, and SystemVitalsMonitor samples CPU/RAM', () => {
+  const { SystemVitalsMonitor } = require('../src/system-vitals.cjs');
+  const { timeGreeting } = require('../src/fun-engine.cjs');
+  const dir = tmpDir('ag-desk-');
+  const eng = new FunEngine({ dataDir: dir });
+
+  const added = eng.addTodo('写完单元测试');
+  assert.equal(eng.snapshot().todos.length, 1);
+  const toggled = eng.toggleTodo(added.item.id);
+  assert.equal(toggled.completed, true);
+  assert.equal(eng.snapshot().affection.xp, 4);
+  const cleared = eng.clearDoneTodos();
+  assert.equal(cleared.cleared, 1);
+  assert.equal(eng.snapshot().todos.length, 0);
+
+  const eaten = eng.recordFileEat(2);
+  assert.equal(eaten.xpGain, 10);
+  assert.equal(eng.snapshot().stats.filesEaten, 2);
+  eng.close();
+
+  const greet = timeGreeting(new Date('2026-12-02T09:00:00').getTime());
+  assert.equal(greet.period, 'morning');
+
+  const vitals = new SystemVitalsMonitor({ getIdleSeconds: () => 42 });
+  const snap = vitals.sampleNow();
+  assert.ok(snap.cpuPercent >= 0 && snap.cpuPercent <= 100);
+  assert.ok(snap.memTotalGb > 0);
+  assert.equal(snap.idleSeconds, 42);
+  vitals.close();
+
+  const s = sanitize({ fileEater: false, idleSleep: false, hydrationMinutes: 60 });
+  assert.equal(s.fileEater, false);
+  assert.equal(s.idleSleep, false);
+  assert.equal(s.hydrationMinutes, 60);
+  assert.ok(MODES.includes('desk'));
 });

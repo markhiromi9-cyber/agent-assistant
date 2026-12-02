@@ -18,6 +18,7 @@ app.whenReady().then(async () => {
   const { CharacterLibrary } = require('../src/character-library.cjs');
   const demo = require('../src/demo.cjs');
   const { demoWeather } = require('../src/weather-service.cjs');
+  const { demoVitals } = require('../src/system-vitals.cjs');
   const { FunEngine } = require('../src/fun-engine.cjs');
   const { sanitize } = require('../src/settings.cjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-maid-smoke-data-'));
@@ -25,6 +26,7 @@ app.whenReady().then(async () => {
   const funEngine = new FunEngine({ dataDir: null });
   funEngine.pet({ count: 6 });
   funEngine.feed({ snack: 'fish' });
+  funEngine.addTodo('喝口水，准备发版 v0.5.0');
   const characters = lib.list();
   if (characters.length !== 1 || !characters.every(c => c.available)) {
     throw new Error('Expected 1 available built-in Starcat character, got: ' + JSON.stringify(characters));
@@ -36,6 +38,9 @@ app.whenReady().then(async () => {
     snapshot: demo(),
     weather: demoWeather('C'),
     fun: funEngine.snapshot(),
+    vitals: demoVitals(),
+    agentActivity: { status: 'idle', tool: '', updatedAt: 0 },
+    sleeping: false,
     demo: true,
     version: require('../package.json').version,
     characters,
@@ -147,6 +152,12 @@ app.whenReady().then(async () => {
     await new Promise(r => setTimeout(r, 400));
     fs.writeFileSync(path.join(screenshotDir, 'widget-weather.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
+    // Next page -> Desk Helper (desk)
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
+    await waitUntil(widgetWin, `!document.getElementById('desk-view').hidden && document.getElementById('vital-cpu-val').textContent.includes('%')`);
+    await new Promise(r => setTimeout(r, 350));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-desk.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
     // Next page -> Starcat Playground (fun)
     await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
     await waitUntil(widgetWin, `!document.getElementById('fun-view').hidden && document.getElementById('fortune-tier').textContent.length > 0`);
@@ -176,7 +187,7 @@ app.whenReady().then(async () => {
     if (event.level === 'error' || event.level === 'warning') errors.push(`settings(${event.level}): ${event.message}`);
   });
   await settingsWin.loadFile(path.join(root, 'src', 'settings.html'));
-  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 1 && document.querySelectorAll('.bubble-page-card').length === 8`);
+  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 1 && document.querySelectorAll('.bubble-page-card').length === 9`);
 
   const settingsCheck = await settingsWin.webContents.executeJavaScript(`({
     title: document.title,
@@ -186,9 +197,11 @@ app.whenReady().then(async () => {
     chatModelCount: document.getElementById('chat-config-model')?.options?.length || 0,
     hasWeatherCity: Boolean(document.getElementById('weatherCity')),
     hasPetParticles: Boolean(document.getElementById('petParticles')),
+    hasFileEater: Boolean(document.getElementById('fileEater')),
+    hasHydration: Boolean(document.getElementById('hydrationMinutes')),
     hasQuotaCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 1 || settingsCheck.pageCards !== 8 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || settingsCheck.hasQuotaCalibration) {
+  if (settingsCheck.charCards !== 1 || settingsCheck.pageCards !== 9 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || settingsCheck.hasQuotaCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {

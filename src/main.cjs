@@ -1,6 +1,7 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, dialog, shell, powerMonitor } = require('electron');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
@@ -16,6 +17,7 @@ const { prepareDataHome } = require('./data-home.cjs');
 const { readDesktopObservation } = require('./desktop-observation.cjs');
 const { WeatherService, demoWeather } = require('./weather-service.cjs');
 const { FunEngine } = require('./fun-engine.cjs');
+const { SystemVitalsMonitor, demoVitals } = require('./system-vitals.cjs');
 
 app.setName('antigravity-maid-widget');
 const demoMode = process.argv.includes('--demo');
@@ -30,7 +32,9 @@ let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
 
-let widget, settingsWindow, chatWindow, chatService, tray, source, weatherService, funEngine, timer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let widget, settingsWindow, chatWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, timer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let agentActivity = { status: 'idle', tool: '', updatedAt: 0 };
+let lastHighLoadNoticeAt = 0;
 let followRegistered = null, followLaunchGeneration = 0, refreshGeneration = 0;
 const followSupported = process.platform === 'win32' && app.isPackaged && !demoMode;
 let followError = '';
@@ -52,6 +56,30 @@ function currentWeather() {
 function currentFun() {
   return funEngine ? funEngine.snapshot() : null;
 }
+function currentVitals() {
+  if (demoMode) return demoVitals();
+  return vitalsMonitor ? vitalsMonitor.snapshot() : null;
+}
+function isSleeping() {
+  if (demoMode || settings.idleSleep === false) return false;
+  if (agentActivity.status !== 'idle') return false;
+  return (currentVitals()?.idleSeconds || 0) >= 300;
+}
+function setAgentActivity(status, tool = '', autoClearMs = 0) {
+  clearTimeout(agentActivityTimer);
+  agentActivityTimer = null;
+  agentActivity = { status, tool: String(tool || '').slice(0, 48), updatedAt: Date.now() };
+  if (autoClearMs > 0) {
+    agentActivityTimer = setTimeout(() => {
+      if (!quitting) {
+        agentActivity = { status: 'idle', tool: '', updatedAt: Date.now() };
+        broadcastWidgetState();
+      }
+    }, autoClearMs);
+    agentActivityTimer.unref?.();
+  }
+  broadcastWidgetState();
+}
 function sendFunEvent(payload) {
   if (widget && !widget.isDestroyed()) widget.webContents.send('fun-event', payload);
 }
@@ -63,6 +91,9 @@ function state() {
     settings, settingsRevision, snapshot,
     weather: currentWeather(),
     fun: currentFun(),
+    vitals: currentVitals(),
+    agentActivity,
+    sleeping: isSleeping(),
     demo: demoMode, version: app.getVersion(), characters, followSupported, followError: t(followError),
     windowContainment: windowModeState(), cornerDock: dock, visualPose: visualPoseState(dock),
     activeCharacterId: active.id, characterUrl: active.url, characterName: i18n.characterName(active),
@@ -388,7 +419,7 @@ function updateSettings(patch) {
   }
   i18n.setLocale(settings.language);
   if (appearanceOrigin) applyAppearanceGeometry(appearanceOrigin);
-  applyWindowSettings(); schedule(); broadcast();
+  applyWindowSettings(); schedule(); scheduleHydration(); broadcast();
   if ((Object.hasOwn(safe, 'weatherCity') || Object.hasOwn(safe, 'language')) && !demoMode && weatherService) {
     void weatherService.refresh({ force: true });
   }
@@ -412,6 +443,7 @@ function updateTray() {
         { label: t('今日码农运势 🎋'), click: () => handleFunCommand({ mode: 'fortune', reroll: false, switchPage: 'fun' }) },
         { label: t('今天吃什么 🍜'), click: () => handleFunCommand({ mode: 'lunch', switchPage: 'fun' }) },
         { label: t('开始 25 分钟专注 🍅'), click: () => handleFunCommand({ mode: 'pomodoro', minutes: 25, switchPage: 'pomodoro' }) },
+        { label: t('开启雨声白噪音 🌧️'), click: () => handleFunCommand({ mode: 'ambient', preset: 'rain', switchPage: 'desk' }) },
         { label: t('庆祝撒花 ✨'), click: () => handleFunCommand({ mode: 'celebrate' }) },
       ],
     },
@@ -520,6 +552,57 @@ function stateFileChanged() {
   stateRefreshTimer = setTimeout(() => { if (!quitting) void refresh(); }, 250);
 }
 function schedule() { clearInterval(timer); timer = setInterval(() => refresh(), settings.refreshSeconds * 1000); }
+function scheduleHydration() {
+  clearInterval(hydrationTimer);
+  hydrationTimer = null;
+  const mins = Number(settings.hydrationMinutes) || 0;
+  if (demoMode || mins <= 0) return;
+  hydrationTimer = setInterval(() => {
+    if (quitting || isSleeping() || !widget || widget.isDestroyed() || !widget.isVisible()) return;
+    sendFunEvent({
+      kind: 'hydration',
+      particles: 'sparkle',
+      bounce: true,
+      notice: t('💧 喝水护眼时间到！远眺 20 秒喝口水吧喵～'),
+    });
+  }, mins * 60 * 1000);
+  hydrationTimer.unref?.();
+}
+function isSafeTrashTarget(filePath) {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) return false;
+  const resolved = path.resolve(filePath);
+  if (path.parse(resolved).root === resolved) return false;
+  const lower = resolved.toLowerCase();
+  const home = path.resolve(os.homedir()).toLowerCase();
+  const appData = path.resolve(dataDir).toLowerCase();
+  if (lower === home || lower === appData || lower.startsWith(appData + path.sep)) return false;
+  if (/^[a-z]:\\(windows|program files|program files \(x86\)|programdata|users)$/i.test(resolved)) return false;
+  return fs.existsSync(resolved);
+}
+async function eatFiles(paths) {
+  if (settings.fileEater === false) {
+    return { ok: false, trashed: [], message: t('拖放文件投喂已在设置中关闭。') };
+  }
+  const unique = [...new Set((Array.isArray(paths) ? paths : []).filter(isSafeTrashTarget))].slice(0, 10);
+  if (!unique.length) {
+    return { ok: false, trashed: [], message: t('这个位置受保护，星喵不敢吃喵～') };
+  }
+  const trashed = [];
+  for (const file of unique) {
+    try {
+      await shell.trashItem(file);
+      trashed.push(path.basename(file));
+    } catch {}
+  }
+  if (!trashed.length) {
+    return { ok: false, trashed: [], message: t('文件未能移入回收站，可能正被占用。') };
+  }
+  const res = funEngine ? funEngine.recordFileEat(trashed.length) : { xpGain: trashed.length * 5 };
+  const label = trashed.length === 1 ? `「${trashed[0]}」` : t('{n} 个文件', { n: trashed.length });
+  const msg = t('咔嚓！已把{label}吃进回收站啦 🐟 (+{xp} XP)', { label, xp: res.xpGain });
+  sendFunEvent({ kind: 'file-eat', particles: 'hearts', bounce: true, notice: msg });
+  return { ok: true, trashed, xpGain: res.xpGain, message: msg };
+}
 function openSettings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) { settingsWindow.show(); settingsWindow.focus(); return; }
   const created = new BrowserWindow({
@@ -706,6 +789,42 @@ function handleFunCommand(input = {}) {
       const snap = funEngine.resetPomodoro();
       return { ok: true, pomodoro: snap.pomodoro, fun: snap };
     }
+    case 'todo-add': {
+      const res = funEngine.addTodo(input.text);
+      if (input.switchPage === 'desk') {
+        sendFunEvent({ kind: 'todo', particles: 'stars', switchPage: 'desk', deskTab: 'todo', notice: t('已记下待办：{text}', { text: res.item.text }) });
+      }
+      return { ok: true, ...res };
+    }
+    case 'todo-toggle': {
+      const res = funEngine.toggleTodo(input.id);
+      if (res.completed) {
+        sendFunEvent({ kind: 'todo-done', particles: 'celebrate', bounce: true, notice: t('太棒啦！完成一项待办 ✨ (+4 XP)') });
+      }
+      return { ok: true, ...res };
+    }
+    case 'todo-remove': {
+      const res = funEngine.removeTodo(input.id);
+      return { ok: true, ...res };
+    }
+    case 'todo-clear': {
+      const res = funEngine.clearDoneTodos();
+      return { ok: true, ...res };
+    }
+    case 'ambient': {
+      const preset = ['rain', 'ocean', 'fire', 'cafe', 'off'].includes(input.preset) ? input.preset : 'rain';
+      const msg = preset === 'off' ? t('已关闭专注白噪音 🔇') : t('专注白噪音已切换：{p} 🎧', { p: preset });
+      sendFunEvent({
+        kind: 'ambient',
+        preset,
+        volume: Number.isFinite(Number(input.volume)) ? Number(input.volume) : undefined,
+        switchPage: input.switchPage === 'desk' ? 'desk' : undefined,
+        deskTab: input.switchPage === 'desk' ? 'ambient' : undefined,
+        particles: preset === 'off' ? undefined : 'sparkle',
+        notice: msg,
+      });
+      return { ok: true, preset, message: msg };
+    }
     default:
       throw new Error(t('未知娱乐操作'));
   }
@@ -833,6 +952,7 @@ function setupIpc() {
     return weatherService ? await weatherService.refresh({ force: true }) : currentWeather();
   });
   handle('fun-action', (_event, payload) => handleFunCommand(payload || {}));
+  handle('eat-files', (_event, paths) => eatFiles(paths));
   handle('list-conversations', () => passiveConversationServices().target.list());
   handle('select-conversation', async (_event, id) => {
     const services = passiveConversationServices();
@@ -942,7 +1062,8 @@ async function startControl() {
       if (req.method === 'GET' && req.url === '/status') {
         const character = state();
         reply(200, JSON.stringify({
-          ...snapshot, weather: currentWeather(), fun: currentFun(), visible: widget.isVisible(), demo: demoMode,
+          ...snapshot, weather: currentWeather(), fun: currentFun(), vitals: currentVitals(),
+          agentActivity, sleeping: isSleeping(), visible: widget.isVisible(), demo: demoMode,
           version: app.getVersion(), activeCharacterId: character.activeCharacterId, characterName: character.characterName,
           characterCount: character.characters.length, followAntigravity: settings.followAntigravity, followSupported, followError,
           stayInAntigravityWindow: settings.stayInAntigravityWindow, windowContainment: windowModeState(),
@@ -962,7 +1083,13 @@ async function startControl() {
         for await (const chunk of req) { body += chunk; if (body.length > 8192) { reply(413, '{}'); return; } }
         const input = JSON.parse(body || '{}');
         if (input.event === 'Stop') {
-          void refresh().then(() => action('bounce'));
+          setAgentActivity('celebrating', '', 4200);
+          void refresh().then(() => {
+            sendFunEvent({ kind: 'agent-done', particles: 'stars', bounce: true });
+          });
+        } else if (input.event === 'PreInvocation' || input.event === 'PostInvocation' || input.event === 'SessionStart') {
+          setAgentActivity('working', input.tool || input.toolName || '', 120_000);
+          void refresh();
         } else {
           void refresh();
         }
@@ -1015,6 +1142,24 @@ else {
         getSettings: () => settings,
         onUpdate: () => { if (!quitting) broadcast(); },
       });
+      vitalsMonitor = new SystemVitalsMonitor({
+        intervalMs: 3000,
+        getIdleSeconds: () => { try { return powerMonitor.getSystemIdleTime(); } catch { return 0; } },
+        onUpdate: v => {
+          if (quitting || !widget || widget.isDestroyed() || !widget.isVisible()) return;
+          broadcastWidgetState();
+          const now = Date.now();
+          if ((v.cpuPercent >= 92 || v.memPercent >= 93) && now - lastHighLoadNoticeAt > 180_000) {
+            lastHighLoadNoticeAt = now;
+            sendFunEvent({
+              kind: 'high-load',
+              notice: v.cpuPercent >= 92
+                ? t('🔥 CPU 占用已达 {n}%，星喵扇风降温中喵！', { n: v.cpuPercent })
+                : t('💾 内存占用已达 {n}%，注意保存工作喵！', { n: v.memPercent }),
+            });
+          }
+        },
+      });
     }
     setupIpc(); await createWidget();
     if (settings.characterPath && fs.existsSync(settings.characterPath)) {
@@ -1030,10 +1175,21 @@ else {
     globalShortcut.register('Control+Alt+M', () => widget.isVisible() ? hide() : show());
     globalShortcut.register('Control+Alt+Q', () => action('bounce'));
     globalShortcut.register('Control+Alt+Shift+M', () => updateSettings({ clickThrough: !settings.clickThrough }));
-    await startControl(); show(); schedule(); refresh();
-    if (!demoMode && weatherService) {
-      weatherService.start();
-      void weatherService.refresh();
+    await startControl(); show(); schedule(); scheduleHydration(); refresh();
+    if (!demoMode) {
+      if (weatherService) {
+        weatherService.start();
+        void weatherService.refresh();
+      }
+      vitalsMonitor?.start();
+      const greet = funEngine?.snapshot()?.greeting;
+      if (greet) {
+        setTimeout(() => {
+          if (!quitting && widget && !widget.isDestroyed() && widget.isVisible()) {
+            sendFunEvent({ kind: 'greeting', particles: 'stars', notice: settings.language === 'en' ? greet.en : greet.zh });
+          }
+        }, 2200).unref?.();
+      }
     }
   }).catch(error => { dialog.showErrorBox(t('Antigravity 女仆启动失败'), t(error.message)); app.quit(); });
 }
@@ -1067,6 +1223,8 @@ app.on('before-quit', event => {
   cancelPose(true);
   weatherService?.close();
   funEngine?.close();
+  vitalsMonitor?.close();
+  clearInterval(hydrationTimer); clearTimeout(agentActivityTimer);
   quitting = true; clearInterval(timer); clearTimeout(stateRefreshTimer); windowMode?.close(); stopStateWatch?.(); desktopMonitor?.stop(); globalShortcut.unregisterAll(); source?.close(); controlServer?.close();
   if (ownsControl) try { fs.unlinkSync(path.join(dataDir, 'control.json')); } catch {}
 });

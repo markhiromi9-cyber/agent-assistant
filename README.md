@@ -8,9 +8,9 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 
 ## Screenshots
 
-| Live Clock & Weather | Starcat Playground (Fortune / RPS / Pet) | Focus Pomodoro Timer | Settings & Character Library |
+| Live Clock & Weather | Desk Helper (CPU/RAM · Ambient · Todo) | Starcat Playground (Fortune · RPS · Pet) | Focus Pomodoro Timer |
 | --- | --- | --- | --- |
-| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Starcat Maid desktop widget showing live clock and weather">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="Starcat Playground with daily coding fortune, dice, meal picker, RPS, and pet feeding">](docs/screenshots/widget-fun.png) | [<img src="docs/screenshots/widget-pomodoro.png" width="195" alt="Starcat Maid built-in Focus Pomodoro timer">](docs/screenshots/widget-pomodoro.png) | [<img src="docs/screenshots/settings-appearance.png" width="210" alt="Settings window with Starcat Fragile character library">](docs/screenshots/settings-appearance.png) |
+| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Starcat Maid desktop widget showing live clock and weather">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="Desk Helper showing live CPU/RAM vitals, ambient focus white noise, and quick todo">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="Starcat Playground with daily coding fortune, dice, meal picker, RPS, and pet feeding">](docs/screenshots/widget-fun.png) | [<img src="docs/screenshots/widget-pomodoro.png" width="195" alt="Starcat Maid built-in Focus Pomodoro timer">](docs/screenshots/widget-pomodoro.png) |
 
 ## Features
 
@@ -30,6 +30,14 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
   - Displays project/workspace name, real context window usage, Git uncommitted file count, and recorded compaction count.
 - **Window & Desktop Integration**:
   - Optional **Launch with Antigravity** (Windows background helper) and **Stay inside the Antigravity window** (follows Antigravity Desktop / IDE bounds and minimize/restore state).
+- **Live Agent States, Idle Sleep & Drag-and-Drop File Eater (`v0.5.0`)**:
+  - **Real-Time Agent Presence**: Reacts to Antigravity lifecycle hooks (`PreInvocation` / `PostInvocation` / `Stop`) with an animated **⚡ Working** sway badge while tools run and a sparkle celebration on turn completion.
+  - **Auto Idle Sleep (`z Z z`)**: Automatically curls into a cozy sleep animation with floating `zZz` bubbles after 5 minutes away from keyboard, waking instantly when you return (toggleable in Settings).
+  - **Drag-and-Drop File Eater**: Drag unwanted files from Explorer directly onto Starcat to safely move them to the OS Recycle Bin (`shell.trashItem`, with system-folder guardrails) while earning **+5 affection XP**.
+  - **Desk Helper Bubble (PC Vitals · Ambient White Noise · Quick Todo)**:
+    - Live **CPU % / RAM GB / Uptime** monitor with automatic high-load alerts.
+    - Pure **Web Audio** procedural focus soundscapes (**🌧️ Rain**, **🌊 Ocean**, **🔥 Fireplace**, **☕ Cafe**) with zero audio file bloat and background playback.
+    - Quick sticky **Todo checklist** persisted locally (`+4 XP` per completed task) + configurable **Hydration & Eye-Rest** reminders + time-of-day greetings.
 - **Starcat Playground & Interactive Fun (`v0.4.0`)**:
   - **Daily Coding Fortune & Decision Oracle**: Draw a deterministic daily programmer fortune (*Great Luck* → *Break Luck*, Do / Avoid tips, reroll option), roll a **D20**, flip a **decision coin**, or let Starcat solve **"What to eat?"**.
   - **Rock-Paper-Scissors vs Starcat**: Play RPS directly inside the bubble with animated reveals, win-streak tracking, and cute reactions.
@@ -40,7 +48,7 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
   - Exposes **`get_widget_status`**, **`control_widget`** (`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `settings`), and **`play_with_maid`** (`fortune` / `dice` / `coin` / `lunch` / `rps` / `feed` / `celebrate` / `pomodoro`) directly inside Antigravity chat.
   - Loopback-only control server (`127.0.0.1` + per-session random Bearer token in `~/.antigravity-maid-widget/control.json`).
 - **Configurable Bubble Pages & Optional Companion Chat**:
-  - Reorder, hide, and star any of the 8 core bubble pages (**Clock & Weather**, **Starcat Playground**, **Focus Pomodoro**, **Conversation**, **Today**, **This Week**, **Latest Turn**, **Maid's Note**) via drag-and-drop (SortableJS) or keyboard.
+  - Reorder, hide, and star any of the 9 core bubble pages (**Clock & Weather**, **Desk Helper**, **Starcat Playground**, **Focus Pomodoro**, **Conversation**, **Today**, **This Week**, **Latest Turn**, **Maid's Note**) via drag-and-drop (SortableJS) or keyboard.
   - Includes the optional Companion Chat & Memory manager (`chat-page.html`) supporting both `agy` CLI and Google AI Studio `GEMINI_API_KEY`.
 
 ## Quick Start

@@ -74,8 +74,8 @@ function renderLanguage(settings) {
     $('language-feedback').classList.toggle('has-error', languageError);
   }
 }
-const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','petParticles','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
-const numbers = ['scale','opacity','refreshSeconds','autoHideSeconds'];
+const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','petParticles','fileEater','idleSleep','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
+const numbers = ['scale','opacity','refreshSeconds','autoHideSeconds','hydrationMinutes'];
 const peekPercentages = ['peekBottomPercent','peekSidePercent'];
 let current, phrasesEdited = false;
 const chatModels = window.MaidChatView?.mountModels({document,maid:window.maid,t});
@@ -263,8 +263,8 @@ function setupCornerPeek() {
   window.addEventListener('blur',cancelRangePreviews);window.addEventListener('pagehide',cancelRangePreviews);
 }
 
-const bubblePageIds = ['weather','fun','pomodoro','conversation','today','week','lastTurn','phrase'];
-const bubblePageNames = {weather:'时间与天气',fun:'星喵游乐场',pomodoro:'专注番茄钟',conversation:'对话状态',today:'今日用量',week:'本周用量',lastTurn:'最近一轮',phrase:'女仆台词'};
+const bubblePageIds = ['weather','desk','fun','pomodoro','conversation','today','week','lastTurn','phrase'];
+const bubblePageNames = {weather:'时间与天气',desk:'桌面小助手',fun:'星喵游乐场',pomodoro:'专注番茄钟',conversation:'对话状态',today:'今日用量',week:'本周用量',lastTurn:'最近一轮',phrase:'女仆台词'};
 let bubblePagePending = null, bubblePageSaving = false, bubblePageMessage = '', bubblePageError = false, draggingBubblePage = null, bubblePageSortable;
 function bubblePageConfig(settings = current?.settings || {}) {
   const order = [...new Set([...(Array.isArray(settings.bubblePageOrder)?settings.bubblePageOrder:[]),...bubblePageIds])].filter(id=>bubblePageIds.includes(id));

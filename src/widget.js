@@ -5,10 +5,13 @@ const locale = () => i18n?.getLocale() || 'zh-CN';
 const $ = id => document.getElementById(id);
 const mirrorFlip = window.MaidMirrorFlip?.create({ image: $('maid-image') });
 let current, mode = 'weather', hideTimer, noticeTimer, phraseIndex = -1, lastTurnTimestamp, initializedTurn = false;
-const modes = ['weather','fun','pomodoro','conversation','today','week','lastTurn','phrase','chat'];
+const modes = ['weather','desk','fun','pomodoro','conversation','today','week','lastTurn','phrase','chat'];
 let activeFunTab = 'fortune';
+let activeDeskTab = 'vitals';
+let fileDropHover = false;
 let showingRollUntil = 0;
 let petComboCount = 0, petComboResetTimer = null, pendingPets = 0, petFlushTimer = null;
+const ambientAudio = window.MaidAmbientAudio?.create();
 let miniChat;
 let conversationVisible = false, conversationRequest = 0, conversationPending = false;
 let conversationSelectionMode = 'auto';
@@ -217,7 +220,7 @@ function defaultBubblePage(settings = current?.settings || {}) {
   return visible.includes(selected) ? selected : visible[0];
 }
 function bubblePageName(id) {
-  return t(({weather:'时间与天气',fun:'游乐场',pomodoro:'番茄钟',conversation:'对话状态',today:'今日',week:'本周',lastTurn:'用量',phrase:'女仆',chat:'桌宠聊天'})[id] || '内容');
+  return t(({weather:'时间与天气',desk:'小助手',fun:'游乐场',pomodoro:'番茄钟',conversation:'对话状态',today:'今日',week:'本周',lastTurn:'用量',phrase:'女仆',chat:'桌宠聊天'})[id] || '内容');
 }
 function updatePageNavigation() {
   const visible = visibleBubblePages(), index = visible.indexOf(mode), disabled = visible.length < 2;
@@ -249,6 +252,7 @@ function setMode(value, persist = true) {
   $('bubble').setAttribute('aria-label', t('Antigravity {page}气泡', {page:$('bubble-label').textContent}));
   updatePageNavigation();
   if (mode === 'weather') renderClock();
+  if (mode === 'desk') renderDesk(current);
   if (mode === 'fun') renderFun(current?.fun);
   if (mode === 'pomodoro') renderPomodoro(current?.fun);
   if (mode === 'phrase') nextPhrase();
@@ -390,7 +394,7 @@ function reveal() {
   clearTimeout(hideTimer);
   const enabled = current?.settings.showBubble !== false;
   setBubbleVisible(enabled);
-  if (enabled && current?.settings.autoHideSeconds && !miniChat?.isExpanded) hideTimer = setTimeout(() => setBubbleVisible(false), current.settings.autoHideSeconds * 1000);
+  if (enabled && current?.settings.autoHideSeconds && !miniChat?.isExpanded && document.activeElement !== $('todo-input')) hideTimer = setTimeout(() => setBubbleVisible(false), current.settings.autoHideSeconds * 1000);
 }
 function setBubbleVisible(visible) {
   if (!visible) miniChat?.setExpanded(false, false);
@@ -467,6 +471,7 @@ function render(value) {
     $('bubble-label').textContent = bubblePageName(mode);
     $('bubble').setAttribute('aria-label', t('Antigravity {page}气泡', {page:$('bubble-label').textContent}));
     if (mode === 'phrase') renderPhrase();
+    renderDesk(value);
     renderFun(value.fun);
     renderPomodoro(value.fun);
     if (conversationVisible) {
@@ -491,8 +496,10 @@ function render(value) {
   const weather = value.weather || {};
   renderClock();
   renderWeather(weather);
+  renderDesk(value);
   renderFun(value.fun);
   renderPomodoro(value.fun);
+  renderCompanionPresenceState(value);
   const weatherLive = ['live','demo'].includes(weather.status);
   const logLive = ['live','demo'].includes(data.status);
   $('connection').className = 'connection ' + (weatherLive || logLive ? 'live' : 'offline');
@@ -558,7 +565,7 @@ for (const target of [$('character'), $('bubble')]) {
   let start, moved = false;
   target.addEventListener('pointerdown', e => { if(e.button !== 0 || start || e.target.closest('button,select,option,input,form')) return; start = {x:e.screenX,y:e.screenY,pointerId:e.pointerId,interaction:target.id === 'character' && pressInteraction()}; moved = false; target.setPointerCapture(e.pointerId); window.maid.drag('start'); });
   target.addEventListener('pointermove', e => { if(!start || start.pointerId !== e.pointerId) return; if(e.buttons === 0) { cancel(e); return; } if(Math.hypot(e.screenX-start.x,e.screenY-start.y)>4) { if(!moved) { if(start.interaction && interactionHeld) { $('widget').classList.add('drag-interaction'); for(const id of ['character','bubble-motion']) $(id).classList.add('interaction-pressed'); } clearBounceMotion(true); } moved=true; } if(moved) window.maid.drag('move'); });
-  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else if(mode === 'fun' || mode === 'pomodoro' || mode === 'chat') reveal(); else void doRefresh(); } else { handleCharacterPet(e); if(mode==='phrase') nextPhrase(); } } };
+  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else if(mode === 'desk' || mode === 'fun' || mode === 'pomodoro' || mode === 'chat') reveal(); else void doRefresh(); } else { handleCharacterPet(e); if(mode==='phrase') nextPhrase(); } } };
   const cancel = e => { if(start && start.pointerId === e.pointerId) { const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); clearBounceMotion(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); } };
   target.addEventListener('pointerup', finish);
   target.addEventListener('pointercancel', cancel);
@@ -828,14 +835,226 @@ $('weather-pomo-pill')?.addEventListener('click', event => {
   if (visibleBubblePages().includes('pomodoro')) setMode('pomodoro');
 });
 
+function selectDeskTab(tabId) {
+  if (!['vitals', 'ambient', 'todo'].includes(tabId)) return;
+  activeDeskTab = tabId;
+  for (const id of ['vitals', 'ambient', 'todo']) {
+    const btn = $('desk-tab-' + id);
+    const panel = $('desk-panel-' + id);
+    const active = id === tabId;
+    if (btn) { btn.classList.toggle('is-active', active); btn.setAttribute('aria-selected', String(active)); }
+    if (panel) panel.hidden = !active;
+  }
+  reveal();
+}
+
+function formatUptime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return t('运行 {d}天 {h}h', { d, h });
+  return t('运行 {h}h {m}m', { h, m: String(m).padStart(2, '0') });
+}
+
+function renderAmbientUi() {
+  const st = ambientAudio?.getState() || { playing: false, presetId: 'rain', volume: 0.35 };
+  for (const btn of document.querySelectorAll('.ambient-btn')) {
+    const selected = btn.dataset.ambient === st.presetId;
+    btn.classList.toggle('is-selected', selected);
+    btn.classList.toggle('is-playing', selected && st.playing);
+  }
+  if ($('ambient-toggle')) $('ambient-toggle').textContent = t(st.playing ? '停止' : '播放');
+  if ($('ambient-volume') && !$('ambient-volume').matches(':focus')) $('ambient-volume').value = String(st.volume);
+  if ($('ambient-vol-val')) $('ambient-vol-val').textContent = `${Math.round(st.volume * 100)}%`;
+  const pill = $('weather-ambient-pill');
+  if (pill) {
+    pill.hidden = !st.playing;
+    if (st.playing) {
+      const icons = { rain: '🌧️', ocean: '🌊', fire: '🔥', cafe: '☕' };
+      pill.textContent = `${icons[st.presetId] || '🎧'}`;
+    }
+  }
+}
+
+function renderCompanionPresenceState(value) {
+  const sleeping = value?.sleeping === true;
+  const working = value?.agentActivity?.status === 'working';
+  $('widget').classList.toggle('is-sleeping', sleeping);
+  $('widget').classList.toggle('is-agent-working', working && !sleeping);
+  const badge = $('maid-status-badge');
+  if (!badge) return;
+  if (fileDropHover) {
+    badge.textContent = t('🐟 丢给我吃掉？（移入回收站）');
+    badge.hidden = false;
+  } else if (working) {
+    badge.textContent = value.agentActivity?.tool ? t('⚡ {tool}…', { tool: value.agentActivity.tool }) : t('⚡ 思考工作中…');
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+  }
+}
+
+function renderDesk(value) {
+  if (!value) return;
+  const v = value.vitals;
+  if (v && $('vital-cpu-bar')) {
+    const cpu = Math.max(0, Math.min(100, Number(v.cpuPercent) || 0));
+    const mem = Math.max(0, Math.min(100, Number(v.memPercent) || 0));
+    $('vital-cpu-bar').style.width = `${cpu}%`;
+    $('vital-cpu-bar').className = cpu >= 90 ? 'is-hot' : cpu >= 75 ? 'is-warm' : '';
+    $('vital-cpu-val').textContent = `${cpu}%`;
+    $('vital-mem-bar').style.width = `${mem}%`;
+    $('vital-mem-bar').className = mem >= 90 ? 'is-hot' : mem >= 80 ? 'is-warm' : '';
+    $('vital-mem-val').textContent = `${v.memUsedGb}/${v.memTotalGb}G`;
+    $('vital-uptime').textContent = formatUptime(v.uptimeSeconds);
+    const pill = $('vital-agent-pill');
+    const working = value.agentActivity?.status === 'working';
+    pill.classList.toggle('is-working', working);
+    pill.textContent = working ? t('⚡ 工作中') : value.sleeping ? t('💤 打盹中') : t('✨ 待命中');
+  }
+  renderAmbientUi();
+  const listEl = $('todo-list');
+  if (listEl) {
+    const todos = Array.isArray(value.fun?.todos) ? value.fun.todos : [];
+    listEl.replaceChildren();
+    if (!todos.length) {
+      const empty = document.createElement('div');
+      empty.className = 'todo-empty';
+      empty.textContent = t('暂无待办，记一条小任务吧～');
+      listEl.append(empty);
+    } else {
+      for (const item of todos) {
+        const row = document.createElement('div');
+        row.className = 'todo-item' + (item.done ? ' is-done' : '');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = item.done === true;
+        cb.addEventListener('change', async event => {
+          event.stopPropagation();
+          await window.maid.funAction?.({ mode: 'todo-toggle', id: item.id });
+          reveal();
+        });
+        const label = document.createElement('span');
+        label.textContent = item.text;
+        label.title = item.text;
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'todo-del';
+        del.textContent = '×';
+        del.title = t('删除');
+        del.addEventListener('click', async event => {
+          event.stopPropagation();
+          await window.maid.funAction?.({ mode: 'todo-remove', id: item.id });
+          reveal();
+        });
+        row.append(cb, label, del);
+        listEl.append(row);
+      }
+    }
+  }
+}
+
+for (const btn of document.querySelectorAll('[data-desk-tab]')) {
+  btn.addEventListener('click', event => { event.stopPropagation(); selectDeskTab(btn.dataset.deskTab); });
+}
+for (const btn of document.querySelectorAll('.ambient-btn')) {
+  btn.addEventListener('click', event => {
+    event.stopPropagation();
+    ambientAudio?.play(btn.dataset.ambient);
+    renderAmbientUi();
+    reveal();
+  });
+}
+$('ambient-toggle')?.addEventListener('click', event => {
+  event.stopPropagation();
+  const st = ambientAudio?.getState();
+  if (st?.playing) ambientAudio.stop();
+  else ambientAudio?.play(st?.presetId || 'rain');
+  renderAmbientUi();
+  reveal();
+});
+$('ambient-volume')?.addEventListener('input', event => {
+  event.stopPropagation();
+  ambientAudio?.setVolume(Number(event.target.value));
+  renderAmbientUi();
+  reveal();
+});
+$('weather-ambient-pill')?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (visibleBubblePages().includes('desk')) { setMode('desk'); selectDeskTab('ambient'); }
+});
+$('todo-input')?.addEventListener('focus', () => clearTimeout(hideTimer));
+$('todo-input')?.addEventListener('blur', reveal);
+$('todo-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  event.stopPropagation();
+  const input = $('todo-input');
+  const text = input?.value?.trim();
+  if (!text) return;
+  input.value = '';
+  await window.maid.funAction?.({ mode: 'todo-add', text });
+  reveal();
+});
+
+// Drag-and-Drop File Eater onto Starcat -> Safely moves dropped files to Recycle Bin
+const charEl = $('character');
+if (charEl) {
+  let dropDepth = 0;
+  charEl.addEventListener('dragenter', event => {
+    if (current?.settings?.fileEater === false) return;
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    event.preventDefault();
+    dropDepth += 1;
+    fileDropHover = true;
+    charEl.classList.add('is-file-drop');
+    renderCompanionPresenceState(current);
+  });
+  charEl.addEventListener('dragover', event => {
+    if (current?.settings?.fileEater === false) return;
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  });
+  charEl.addEventListener('dragleave', () => {
+    dropDepth = Math.max(0, dropDepth - 1);
+    if (dropDepth === 0) {
+      fileDropHover = false;
+      charEl.classList.remove('is-file-drop');
+      renderCompanionPresenceState(current);
+    }
+  });
+  charEl.addEventListener('drop', async event => {
+    event.preventDefault();
+    dropDepth = 0;
+    fileDropHover = false;
+    charEl.classList.remove('is-file-drop');
+    renderCompanionPresenceState(current);
+    if (current?.settings?.fileEater === false) return;
+    const paths = window.maid.getDroppedFilePaths?.(event.dataTransfer?.files) || [];
+    if (!paths.length) return;
+    try {
+      const res = await window.maid.eatFiles?.(paths);
+      if (res && !res.ok && res.message) showNotice(res.message);
+    } catch {}
+  });
+}
+
 const initialState = window.MaidPresence.connect(window.maid, visible => { if (!visible) { dismissNotices(); interactionKey = null; clearBounce(); dismissCharacterFocus(); dismissToolbar(); } });
 window.maid.onState(render);
 window.maid.onBounce(() => { bounce(); spawnParticles('stars'); });
 window.maid.onFunEvent?.(event => {
   if (!event || typeof event !== 'object') return;
   if (event.kind === 'roll') { showingRollUntil = Date.now() + 25000; renderFun(current?.fun); }
+  if (event.kind === 'ambient') {
+    if (typeof event.volume === 'number') ambientAudio?.setVolume(event.volume);
+    if (event.preset === 'off') ambientAudio?.stop();
+    else ambientAudio?.play(event.preset || 'rain');
+    renderAmbientUi();
+  }
   if (event.switchPage && visibleBubblePages().includes(event.switchPage)) setMode(event.switchPage, false);
   if (event.funTab) selectFunTab(event.funTab);
+  if (event.deskTab) selectDeskTab(event.deskTab);
   if (event.particles) spawnParticles(event.particles);
   if (event.bounce) bounce(true);
   if (event.alarm) {

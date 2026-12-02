@@ -9,9 +9,10 @@ const http = require('node:http');
 const { StringDecoder } = require('node:string_decoder');
 
 const ACTIONS = ['show', 'hide', 'refresh', 'bounce', 'celebrate', 'feed', 'settings'];
-const FUN_MODES = ['fortune', 'dice', 'coin', 'lunch', 'rps', 'feed', 'celebrate', 'pomodoro'];
+const FUN_MODES = ['fortune', 'dice', 'coin', 'lunch', 'rps', 'feed', 'celebrate', 'pomodoro', 'ambient', 'todo'];
 const RPS_CHOICES = ['rock', 'paper', 'scissors'];
 const SNACKS = ['fish', 'catnip'];
+const AMBIENT_PRESETS = ['rain', 'ocean', 'fire', 'cafe', 'off'];
 const CHARACTER_NAMES = new Map([
   ['starcat-fragile', '星喵-脆皮'],
 ]);
@@ -19,7 +20,7 @@ const MAX_BYTES = 1024 * 1024;
 const TOOLS = [
   {
     name: 'get_widget_status',
-    description: '查看正在运行的 Antigravity 女仆挂件的安全状态、实时天气、亲密度/番茄钟进度与本地 token 用量汇总。桌面挂件须先启动。',
+    description: '查看正在运行的 Antigravity 女仆挂件状态、实时天气、电脑 CPU/内存监控、亲密度、待办与本地 token 用量汇总。桌面挂件须先启动。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { title: '查看女仆挂件状态', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
@@ -31,7 +32,7 @@ const TOOLS = [
   },
   {
     name: 'play_with_maid',
-    description: '与桌面星喵女仆互动娱乐：fortune 今日码农抽签、dice 掷骰子、coin 抛硬币、lunch 今天吃什么、rps 石头剪刀布猜拳、feed 投喂小鱼干/猫薄荷、celebrate 撒花庆祝、pomodoro 启动/重置专注番茄钟。',
+    description: '与桌面星喵女仆互动娱乐：fortune 今日码农抽签、dice 掷骰子、coin 抛硬币、lunch 今天吃什么、rps 猜拳、feed 投喂小鱼干/猫薄荷、celebrate 撒花庆祝、pomodoro 番茄钟、ambient 专注白噪音(rain/ocean/fire/cafe/off)、todo 添加气泡便签。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -41,6 +42,9 @@ const TOOLS = [
         reroll: { type: 'boolean', description: '仅 mode=fortune 时可选，true 表示改运重抽' },
         snack: { type: 'string', enum: SNACKS, description: '仅 mode=feed 时可选：fish 或 catnip' },
         minutes: { type: 'integer', minimum: 0, maximum: 120, description: '仅 mode=pomodoro 时可选，>0 启动对应分钟计时，0 重置' },
+        preset: { type: 'string', enum: AMBIENT_PRESETS, description: '仅 mode=ambient 时可选：rain / ocean / fire / cafe / off' },
+        volume: { type: 'number', minimum: 0.05, maximum: 1, description: '仅 mode=ambient 时可选音量 (0.05–1)' },
+        text: { type: 'string', minLength: 1, maxLength: 60, description: '仅 mode=todo 时必填，要记入气泡的待办内容' },
       },
       required: ['mode'],
       additionalProperties: false,
@@ -166,7 +170,7 @@ async function dispatch(message) {
     catch (error) { return reply(toolResult(error.message, true)); }
   }
   if (name === 'play_with_maid') {
-    const allowed = new Set(['mode', 'choice', 'sides', 'reroll', 'snack', 'minutes']);
+    const allowed = new Set(['mode', 'choice', 'sides', 'reroll', 'snack', 'minutes', 'preset', 'volume', 'text']);
     if (!FUN_MODES.includes(args.mode) || Object.keys(args).some(key => !allowed.has(key))) {
       return fail(-32602, 'play_with_maid 参数无效，请检查 mode 与可选参数。');
     }
@@ -185,10 +189,21 @@ async function dispatch(message) {
     if (args.reroll !== undefined && typeof args.reroll !== 'boolean') {
       return fail(-32602, 'reroll 必须为布尔值。');
     }
+    if (args.preset !== undefined && !AMBIENT_PRESETS.includes(args.preset)) {
+      return fail(-32602, 'preset 必须为 rain、ocean、fire、cafe 或 off。');
+    }
+    if (args.volume !== undefined && (typeof args.volume !== 'number' || !Number.isFinite(args.volume) || args.volume < 0.05 || args.volume > 1)) {
+      return fail(-32602, 'volume 必须为 0.05 到 1 之间的数字。');
+    }
+    if (args.mode === 'todo' && (typeof args.text !== 'string' || !args.text.trim() || args.text.trim().length > 60)) {
+      return fail(-32602, 'todo 模式需要提供 1–60 字的 text。');
+    }
     const payload = {
       ...args,
+      mode: args.mode === 'todo' ? 'todo-add' : args.mode,
       switchPage: ['fortune', 'dice', 'coin', 'lunch', 'rps'].includes(args.mode) ? 'fun'
-        : args.mode === 'pomodoro' ? 'pomodoro' : undefined,
+        : args.mode === 'pomodoro' ? 'pomodoro'
+          : (args.mode === 'ambient' || args.mode === 'todo') ? 'desk' : undefined,
     };
     try { return reply(toolResult(await desktopRequest('/fun', payload))); }
     catch (error) { return reply(toolResult(error.message, true)); }

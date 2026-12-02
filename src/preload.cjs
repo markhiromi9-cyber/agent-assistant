@@ -1,11 +1,22 @@
 'use strict';
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('maid', {
   setWidgetInputActive: (active, source) => ipcRenderer.invoke('widget-input-active', active, source),
   getState: () => ipcRenderer.invoke('state'),
   refresh: () => ipcRenderer.invoke('refresh'),
   refreshWeather: () => ipcRenderer.invoke('refresh-weather'),
   funAction: payload => ipcRenderer.invoke('fun-action', payload),
+  eatFiles: paths => ipcRenderer.invoke('eat-files', paths),
+  getDroppedFilePaths: files => {
+    const out = [];
+    for (const file of Array.from(files || [])) {
+      try {
+        const resolved = webUtils?.getPathForFile ? webUtils.getPathForFile(file) : file?.path;
+        if (typeof resolved === 'string' && resolved) out.push(resolved);
+      } catch {}
+    }
+    return out;
+  },
   inspectConversation: () => ipcRenderer.invoke('inspect-conversation'),
   listConversations: () => ipcRenderer.invoke('list-conversations'),
   selectConversation: id => ipcRenderer.invoke('select-conversation', id),
