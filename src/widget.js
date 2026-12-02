@@ -615,6 +615,7 @@ const PARTICLE_PRESETS = {
   stars: { glyphs: ['✦', '★', '✧', '♪'], colors: ['#7d68d6', '#d49ef0', '#f4b441', '#67a6f0'], count: 7 },
   sparkle: { glyphs: ['✦', '🌿', '✧', '♥'], colors: ['#5db98f', '#89d4a9', '#b47be8', '#f4b441'], count: 8 },
   celebrate: { glyphs: ['✨', '★', '♥', '✦', '🎉'], colors: ['#e469a4', '#f4b441', '#6f64bf', '#55b992', '#64a8f2'], count: 13 },
+  paw: { glyphs: ['🐾', '✦'], colors: ['#b47be8', '#d49ef0'], count: 1 },
 };
 
 function spawnParticles(presetName = 'hearts', origin = null) {
@@ -877,11 +878,30 @@ function renderAmbientUi() {
   }
 }
 
+let wanderPawTimer = null;
+function syncWanderPawTrail(active, direction) {
+  if (active && !wanderPawTimer) {
+    wanderPawTimer = setInterval(() => {
+      if (document.hidden || current?.wandering?.active !== true) return;
+      const mirrored = $('widget').classList.contains('is-mirrored');
+      const footX = mirrored ? 155 : 225;
+      const trailOffset = (direction || 1) > 0 ? -34 : 34;
+      spawnParticles('paw', { x: footX + trailOffset, y: 446 });
+    }, 960);
+  } else if (!active && wanderPawTimer) {
+    clearInterval(wanderPawTimer);
+    wanderPawTimer = null;
+  }
+}
+
 function renderCompanionPresenceState(value) {
   const sleeping = value?.sleeping === true;
   const working = value?.agentActivity?.status === 'working';
+  const wandering = value?.wandering?.active === true && !sleeping;
   $('widget').classList.toggle('is-sleeping', sleeping);
   $('widget').classList.toggle('is-agent-working', working && !sleeping);
+  $('widget').classList.toggle('is-wandering', wandering);
+  syncWanderPawTrail(wandering, value?.wandering?.direction || 0);
   const badge = $('maid-status-badge');
   if (!badge) return;
   if (fileDropHover) {
@@ -911,7 +931,7 @@ function renderDesk(value) {
     const pill = $('vital-agent-pill');
     const working = value.agentActivity?.status === 'working';
     pill.classList.toggle('is-working', working);
-    pill.textContent = working ? t('⚡ 工作中') : value.sleeping ? t('💤 打盹中') : t('✨ 待命中');
+    pill.textContent = working ? t('⚡ 工作中') : value.sleeping ? t('💤 打盹中') : value.wandering?.active ? t('🐾 溜达中') : t('✨ 待命中');
   }
   renderAmbientUi();
   const listEl = $('todo-list');

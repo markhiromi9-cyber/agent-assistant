@@ -1,8 +1,8 @@
 {
   "name": "antigravity-maid-widget",
   "displayName": "Antigravity Maid Widget",
-  "version": "0.5.0",
-  "description": "Control and play with your local Antigravity desktop maid widget: live weather & PC vitals, ambient focus white noise, quick todos, coding fortunes, RPS, dice/lunch picker, fish snacks, file eater, and Pomodoro timer.",
+  "version": "0.6.0",
+  "description": "Control and play with your local Antigravity desktop maid widget: autonomous desktop wandering, live weather & PC vitals, ambient focus white noise, quick todos, coding fortunes, RPS, dice/lunch picker, fish snacks, file eater, and Pomodoro timer.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [
     "Draw today's coding fortune with my Starcat maid widget",

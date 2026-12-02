@@ -20,6 +20,8 @@ const DEFAULTS = Object.freeze({
   petParticles: true,
   fileEater: true,
   idleSleep: true,
+  autoWander: false,
+  wanderSpeed: 'cozy',
   hydrationMinutes: 45,
   interactionSound: defaultInteractionSound,
   autoStart: false,
@@ -65,9 +67,10 @@ function sanitize(input = {}) {
   if (typeof input.chatModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(input.chatModel)) s.chatModel = input.chatModel;
   if (['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(input.chatReasoningEffort)) s.chatReasoningEffort = input.chatReasoningEffort;
   if (typeof input.chatApiKey === 'string') s.chatApiKey = input.chatApiKey.trim().slice(0, 256);
-  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'petParticles', 'fileEater', 'idleSleep', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
+  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'petParticles', 'fileEater', 'idleSleep', 'autoWander', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
     if (typeof input[key] === 'boolean') s[key] = input[key];
   }
+  if (['slow', 'cozy', 'lively'].includes(input.wanderSpeed)) s.wanderSpeed = input.wanderSpeed;
   if ([0, 30, 45, 60, 90].includes(Number(input.hydrationMinutes))) s.hydrationMinutes = Number(input.hydrationMinutes);
   s.scale = clamp(input.scale, 0.6, 1.6, DEFAULTS.scale);
   s.peekSidePercent = Math.round(clamp(input.peekSidePercent, 0, 200, DEFAULTS.peekSidePercent));

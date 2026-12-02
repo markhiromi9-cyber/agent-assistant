@@ -128,6 +128,8 @@ header b{font-weight:650}
 .maid-status-badge{position:absolute;left:50%;top:12px;transform:translateX(-50%);padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--theme-notice) 90%,transparent);color:#fff;font-size:10.5px;line-height:14px;font-weight:750;white-space:nowrap;box-shadow:0 2px 8px rgba(40,28,74,.2);pointer-events:none;z-index:4}
 .widget.is-agent-working .character img{animation:workingSway 1.4s ease-in-out infinite}
 @keyframes workingSway{0%,100%{transform:translateY(0) rotate(-1.3deg)}50%{transform:translateY(-4px) rotate(1.3deg)}}
+.widget.is-wandering .character img{animation:wanderTrot .56s ease-in-out infinite}
+@keyframes wanderTrot{0%,100%{transform:translateY(0) rotate(-2.2deg) scale(1.015,.985)}25%{transform:translateY(-6px) rotate(0deg) scale(.985,1.025)}50%{transform:translateY(0) rotate(2.2deg) scale(1.015,.985)}75%{transform:translateY(-6px) rotate(0deg) scale(.985,1.025)}}
 .widget.is-sleeping .character img{animation:breathe 7.6s ease-in-out infinite;filter:brightness(.93) saturate(.92) drop-shadow(0 2px 1px color-mix(in srgb,var(--theme-outline) 9%,transparent))}
 .sleep-zzz{position:absolute;right:48px;top:36px;pointer-events:none;display:none;z-index:4}
 .widget.is-mirrored .sleep-zzz{right:auto;left:48px}

@@ -11,7 +11,7 @@
     '游乐场': 'Playground', '番茄钟': 'Pomodoro', '小助手': 'Desk Helper', '桌面小助手': 'Desk Helper',
     '白噪音播放中，点击调整': 'Ambient sound playing — click to adjust',
     '💻 监控': '💻 Vitals', '🎧 白噪音': '🎧 Sound', '📝 便签': '📝 Todo',
-    '内存': 'RAM', '✨ 待命中': '✨ Ready', '⚡ 工作中': '⚡ Busy', '💤 打盹中': '💤 Sleeping',
+    '内存': 'RAM', '✨ 待命中': '✨ Ready', '⚡ 工作中': '⚡ Busy', '💤 打盹中': '💤 Sleeping', '🐾 溜达中': '🐾 Strolling',
     '⚡ 思考工作中…': '⚡ Working…', '⚡ {tool}…': '⚡ {tool}…',
     '🐟 丢给我吃掉？（移入回收站）': '🐟 Feed me? (Moves to Recycle Bin)',
     '运行 {d}天 {h}h': 'Up {d}d {h}h', '运行 {h}h {m}m': 'Up {h}h {m}m',

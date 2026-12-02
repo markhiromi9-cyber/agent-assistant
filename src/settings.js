@@ -74,7 +74,7 @@ function renderLanguage(settings) {
     $('language-feedback').classList.toggle('has-error', languageError);
   }
 }
-const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','petParticles','fileEater','idleSleep','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
+const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','petParticles','fileEater','idleSleep','autoWander','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
 const numbers = ['scale','opacity','refreshSeconds','autoHideSeconds','hydrationMinutes'];
 const peekPercentages = ['peekBottomPercent','peekSidePercent'];
 let current, phrasesEdited = false;
@@ -583,6 +583,16 @@ function render(value) {
       : topmost?.reason === 'topmost-unavailable' ? '暂时无法确认置顶状态，可重新显示挂件重试。'
         : topmost?.verified ? (topmost.desired ? '已启用置顶。' : '已关闭置顶。') : '独立显示时按此开关控制置顶。');
   $('stayInAntigravityWindow').disabled = windowMode?.supported === false && !value.settings.stayInAntigravityWindow;
+  if ($('wanderSpeed')) {
+    $('wanderSpeed').value = value.settings.wanderSpeed || 'cozy';
+    $('wanderSpeed').disabled = value.settings.autoWander !== true || value.settings.stayInAntigravityWindow === true;
+  }
+  if ($('autoWander')) $('autoWander').disabled = value.settings.stayInAntigravityWindow === true;
+  if ($('wander-note')) {
+    $('wander-note').textContent = t(value.settings.stayInAntigravityWindow
+      ? '固定在 Antigravity 窗口内时自动暂停漫步；关闭后即可自由溜达。'
+      : '星喵沿屏幕底边悠闲溜达，鼠标移上时自动停步，跨过中线自动转身。');
+  }
   $('window-mode-note').textContent = t(!value.settings.stayInAntigravityWindow ? '默认关闭；开启后人物固定在窗口内部，随窗口移动、收起和展开。'
     : ({ contained: '已限制在 Antigravity 窗口内；关闭后恢复独立位置和置顶设置。', 'host-too-small': 'Antigravity 窗口空间不足，已暂时隐藏；可放大窗口或调小挂件。',
       'manual-hidden': '已手动隐藏；可从托盘或快捷键恢复。', 'other-foreground': '切换到了其他应用，挂件暂时隐藏。', 'host-hidden': 'Antigravity 窗口已最小化或隐藏，挂件随之隐藏。' })[windowMode?.reason]
@@ -704,6 +714,7 @@ if ($('open-chat-manager')) $('open-chat-manager').addEventListener('click', () 
 for(const id of numbers.filter(id=>!['scale','opacity'].includes(id))) {
   $(id).addEventListener('change',()=>window.maid.setSettings({[id]:Number($(id).value)}));
 }
+if ($('wanderSpeed')) $('wanderSpeed').addEventListener('change', () => window.maid.setSettings({ wanderSpeed: $('wanderSpeed').value }));
 $('phrases').addEventListener('input',()=>{phrasesEdited=true;phrasesMessage='';$('saved').textContent='';});
 $('save-phrases').addEventListener('click',async()=>{const phrases=!phrasesEdited&&i18n?.isDefaultPhrases?.(current?.settings.phrases)?current.settings.phrases:$('phrases').value.split('\n').map(x=>x.trim()).filter(Boolean);if(!phrases.length){phrasesMessage='请至少写一句台词';$('saved').textContent=t(phrasesMessage);return;}await window.maid.setSettings({phrases});phrasesEdited=false;phrasesMessage='已保存';$('saved').textContent=t(phrasesMessage);});
 $('refresh').addEventListener('click',async()=>{refreshing=true;$('refresh').disabled=true;$('refresh').textContent=t('刷新中…');try{await window.maid.refresh();}finally{refreshing=false;$('refresh').disabled=false;$('refresh').textContent=t('刷新 ↻');}});

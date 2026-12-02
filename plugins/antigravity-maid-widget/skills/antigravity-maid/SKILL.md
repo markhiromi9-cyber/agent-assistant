@@ -8,7 +8,7 @@ description: Check status, live weather, affection level, and local token usage 
 Use the `antigravity-maid-widget` MCP server tools when the user asks about or wants to play with their desktop Starcat Maid widget:
 
 - **`get_widget_status`**: Read the live local snapshot from the running desktop widget (live weather, affection level/stats, Pomodoro state, today/weekly/last-turn local token counts, active character, and window visibility). Report missing fields honestly without inventing billing amounts.
-- **`control_widget`**: Pass `{"action": "show" | "hide" | "refresh" | "bounce" | "celebrate" | "feed" | "settings"}` to interact with the desktop companion.
+- **`control_widget`**: Pass `{"action": "show" | "hide" | "refresh" | "bounce" | "celebrate" | "feed" | "wander" | "settings"}` to interact with the desktop companion.
 - **`play_with_maid`**: Trigger interactive desktop entertainment right on Starcat Maid:
   - `{"mode": "fortune", "reroll": false}` — draw today's coding fortune (or set `reroll: true` for a fresh draw).
   - `{"mode": "dice", "sides": 20}` or `{"mode": "coin"}` or `{"mode": "lunch"}` — roll dice, flip a coin, or pick what to eat.
@@ -18,5 +18,6 @@ Use the `antigravity-maid-widget` MCP server tools when the user asks about or w
   - `{"mode": "pomodoro", "minutes": 25}` — start a desktop Pomodoro focus/break timer (or `minutes: 0` to reset).
   - `{"mode": "ambient", "preset": "rain" | "ocean" | "fire" | "cafe" | "off", "volume": 0.4}` — play or stop synthesized focus white noise right from the desktop companion.
   - `{"mode": "todo", "text": "Review PR #42"}` — pin a quick checklist task to Starcat's Desk Helper bubble.
+  - `{"mode": "wander", "enabled": true, "speed": "cozy"}` — let Starcat stroll autonomously along the bottom edge of your screen (`slow` / `cozy` / `lively`), or set `enabled: false` to rest.
 
 If the tool reports that the desktop widget is not running, let the user know they can launch it from their desktop shortcut or via `start.cmd` / `npm start`.

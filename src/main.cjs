@@ -18,6 +18,7 @@ const { readDesktopObservation } = require('./desktop-observation.cjs');
 const { WeatherService, demoWeather } = require('./weather-service.cjs');
 const { FunEngine } = require('./fun-engine.cjs');
 const { SystemVitalsMonitor, demoVitals } = require('./system-vitals.cjs');
+const { WanderEngine } = require('./wander-engine.cjs');
 
 app.setName('antigravity-maid-widget');
 const demoMode = process.argv.includes('--demo');
@@ -32,9 +33,10 @@ let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
 
-let widget, settingsWindow, chatWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, timer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let widget, settingsWindow, chatWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, wanderEngine, timer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
 let agentActivity = { status: 'idle', tool: '', updatedAt: 0 };
 let lastHighLoadNoticeAt = 0;
+let pointerHovered = false;
 let followRegistered = null, followLaunchGeneration = 0, refreshGeneration = 0;
 const followSupported = process.platform === 'win32' && app.isPackaged && !demoMode;
 let followError = '';
@@ -83,6 +85,9 @@ function setAgentActivity(status, tool = '', autoClearMs = 0) {
 function sendFunEvent(payload) {
   if (widget && !widget.isDestroyed()) widget.webContents.send('fun-event', payload);
 }
+function currentWandering() {
+  return wanderEngine ? wanderEngine.state() : { enabled: settings.autoWander === true, active: false, phase: 'paused', direction: 0 };
+}
 function state() {
   const characters = library.list();
   const active = characters.find(item => item.id === settings.activeCharacterId && item.available) || characters.find(item => item.id === library.defaultId);
@@ -94,6 +99,7 @@ function state() {
     vitals: currentVitals(),
     agentActivity,
     sleeping: isSleeping(),
+    wandering: currentWandering(),
     demo: demoMode, version: app.getVersion(), characters, followSupported, followError: t(followError),
     windowContainment: windowModeState(), cornerDock: dock, visualPose: visualPoseState(dock),
     activeCharacterId: active.id, characterUrl: active.url, characterName: i18n.characterName(active),
@@ -419,7 +425,7 @@ function updateSettings(patch) {
   }
   i18n.setLocale(settings.language);
   if (appearanceOrigin) applyAppearanceGeometry(appearanceOrigin);
-  applyWindowSettings(); schedule(); scheduleHydration(); broadcast();
+  applyWindowSettings(); schedule(); scheduleHydration(); wanderEngine?.setEnabled(settings.autoWander === true); broadcast();
   if ((Object.hasOwn(safe, 'weatherCity') || Object.hasOwn(safe, 'language')) && !demoMode && weatherService) {
     void weatherService.refresh({ force: true });
   }
@@ -444,6 +450,7 @@ function updateTray() {
         { label: t('今天吃什么 🍜'), click: () => handleFunCommand({ mode: 'lunch', switchPage: 'fun' }) },
         { label: t('开始 25 分钟专注 🍅'), click: () => handleFunCommand({ mode: 'pomodoro', minutes: 25, switchPage: 'pomodoro' }) },
         { label: t('开启雨声白噪音 🌧️'), click: () => handleFunCommand({ mode: 'ambient', preset: 'rain', switchPage: 'desk' }) },
+        { label: t('🐾 桌面自主漫步'), type: 'checkbox', checked: settings.autoWander, enabled: !settings.stayInAntigravityWindow, click: i => updateSettings({ autoWander: i.checked }) },
         { label: t('庆祝撒花 ✨'), click: () => handleFunCommand({ mode: 'celebrate' }) },
       ],
     },
@@ -452,6 +459,7 @@ function updateTray() {
     { label: t('设置'), click: openSettings },
     { type: 'separator' },
     { label: t('鼠标穿透 · Ctrl+Alt+Shift+M'), type: 'checkbox', checked: settings.clickThrough, click: i => updateSettings({ clickThrough: i.checked }) },
+    { label: t('🐾 桌面自主漫步'), type: 'checkbox', checked: settings.autoWander, enabled: !settings.stayInAntigravityWindow, click: i => updateSettings({ autoWander: i.checked }) },
     { label: t('始终置顶'), type: 'checkbox', checked: settings.alwaysOnTop, click: i => updateSettings({ alwaysOnTop: i.checked }) },
     { label: t('仅在 Antigravity 窗口内显示'), type: 'checkbox', checked: settings.stayInAntigravityWindow, click: i => updateSettings({ stayInAntigravityWindow: i.checked }) },
     { label: t('重置位置'), click: resetPosition },
@@ -825,6 +833,17 @@ function handleFunCommand(input = {}) {
       });
       return { ok: true, preset, message: msg };
     }
+    case 'wander': {
+      const nextEnabled = typeof input.enabled === 'boolean' ? input.enabled : !settings.autoWander;
+      const patch = { autoWander: nextEnabled };
+      if (['slow', 'cozy', 'lively'].includes(input.speed)) patch.wanderSpeed = input.speed;
+      updateSettings(patch);
+      const msg = nextEnabled
+        ? (settings.stayInAntigravityWindow ? t('已开启漫步，关闭「固定在窗口内」后立即出发 🐾') : t('🐾 星喵开始在桌面上悠闲溜达啦～'))
+        : t('🐾 星喵停下脚步休息啦～');
+      sendFunEvent({ kind: 'wander', particles: nextEnabled ? 'stars' : undefined, bounce: nextEnabled, notice: msg });
+      return { ok: true, enabled: nextEnabled, speed: settings.wanderSpeed, wandering: currentWandering(), message: msg };
+    }
     default:
       throw new Error(t('未知娱乐操作'));
   }
@@ -838,6 +857,7 @@ function action(name) {
     case 'bounce': if (widget && !widget.isDestroyed()) widget.webContents.send('bounce'); break;
     case 'celebrate': return handleFunCommand({ mode: 'celebrate' });
     case 'feed': return handleFunCommand({ mode: 'feed', snack: 'fish' });
+    case 'wander': return handleFunCommand({ mode: 'wander' });
     case 'settings': openSettings(); break;
     default: throw new Error(t('未知操作'));
   }
@@ -997,6 +1017,7 @@ function setupIpc() {
   ipcMain.on('drag-start', event => {
     if (event.sender !== widget.webContents || settings.clickThrough) return;
     if (settings.stayInAntigravityWindow && !windowMode?.getArea()) return;
+    wanderEngine?.pauseFor(6000);
     const bounds = windowMode?.enabled ? windowMode.getBounds() : widget.getBounds();
     cancelPose();
     const offset = visualPoseState().offset;
@@ -1041,10 +1062,14 @@ function setupIpc() {
     if (!area) return;
     const p = snapBounds(bounds, area);
     saveDraggedPosition(p, area);
+    wanderEngine?.pauseFor(6000);
     setWidgetPosition(p.x, p.y); broadcast();
   });
   ipcMain.on('pointer-region', (event, inside) => {
-    if (event.sender === widget.webContents && !settings.clickThrough && !drag) widget.setIgnoreMouseEvents(!inside, { forward: true });
+    if (event.sender !== widget.webContents) return;
+    pointerHovered = !!inside;
+    if (pointerHovered) wanderEngine?.pauseFor(1200);
+    if (!settings.clickThrough && !drag) widget.setIgnoreMouseEvents(!inside, { forward: true });
   });
 }
 
@@ -1063,7 +1088,7 @@ async function startControl() {
         const character = state();
         reply(200, JSON.stringify({
           ...snapshot, weather: currentWeather(), fun: currentFun(), vitals: currentVitals(),
-          agentActivity, sleeping: isSleeping(), visible: widget.isVisible(), demo: demoMode,
+          agentActivity, sleeping: isSleeping(), wandering: currentWandering(), visible: widget.isVisible(), demo: demoMode,
           version: app.getVersion(), activeCharacterId: character.activeCharacterId, characterName: character.characterName,
           characterCount: character.characters.length, followAntigravity: settings.followAntigravity, followSupported, followError,
           stayInAntigravityWindow: settings.stayInAntigravityWindow, windowContainment: windowModeState(),
@@ -1176,6 +1201,31 @@ else {
     globalShortcut.register('Control+Alt+Q', () => action('bounce'));
     globalShortcut.register('Control+Alt+Shift+M', () => updateSettings({ clickThrough: !settings.clickThrough }));
     await startControl(); show(); schedule(); scheduleHydration(); refresh();
+    wanderEngine = new WanderEngine({
+      getBounds: () => (widget && !widget.isDestroyed() ? widget.getBounds() : null),
+      getArea: bounds => (bounds ? screen.getDisplayMatching(bounds).workArea : screen.getPrimaryDisplay().workArea),
+      isAllowed: () => !quitting && !drag && !appearancePreview && !cornerPeekPreview && !pointerHovered &&
+        widget && !widget.isDestroyed() && widget.isVisible() && !settings.stayInAntigravityWindow && !isSleeping(),
+      getSpeed: () => settings.wanderSpeed || 'cozy',
+      onStep: ({ x, y, area }) => {
+        if (quitting || !widget || widget.isDestroyed() || drag) return;
+        setWidgetPosition(x, y);
+        const nextMirror = mirrorForBounds({ x, y, ...dimensions() }, area);
+        if (nextMirror !== settings.mirror) {
+          settings.mirror = nextMirror;
+          broadcastWidgetState();
+        }
+      },
+      onRest: ({ x, y }) => {
+        if (quitting || drag) return;
+        settings.position = { x, y };
+        try { save(); } catch {}
+      },
+      onPhaseChange: () => {
+        if (!quitting) broadcastWidgetState();
+      },
+    });
+    wanderEngine.setEnabled(settings.autoWander === true);
     if (!demoMode) {
       if (weatherService) {
         weatherService.start();
@@ -1224,6 +1274,7 @@ app.on('before-quit', event => {
   weatherService?.close();
   funEngine?.close();
   vitalsMonitor?.close();
+  wanderEngine?.close();
   clearInterval(hydrationTimer); clearTimeout(agentActivityTimer);
   quitting = true; clearInterval(timer); clearTimeout(stateRefreshTimer); windowMode?.close(); stopStateWatch?.(); desktopMonitor?.stop(); globalShortcut.unregisterAll(); source?.close(); controlServer?.close();
   if (ownsControl) try { fs.unlinkSync(path.join(dataDir, 'control.json')); } catch {}

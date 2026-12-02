@@ -41,6 +41,7 @@ app.whenReady().then(async () => {
     vitals: demoVitals(),
     agentActivity: { status: 'idle', tool: '', updatedAt: 0 },
     sleeping: false,
+    wandering: { enabled: false, active: false, phase: 'paused', direction: 0 },
     demo: true,
     version: require('../package.json').version,
     characters,
@@ -199,9 +200,11 @@ app.whenReady().then(async () => {
     hasPetParticles: Boolean(document.getElementById('petParticles')),
     hasFileEater: Boolean(document.getElementById('fileEater')),
     hasHydration: Boolean(document.getElementById('hydrationMinutes')),
+    hasAutoWander: Boolean(document.getElementById('autoWander')),
+    hasWanderSpeed: Boolean(document.getElementById('wanderSpeed')),
     hasQuotaCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 1 || settingsCheck.pageCards !== 9 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || settingsCheck.hasQuotaCalibration) {
+  if (settingsCheck.charCards !== 1 || settingsCheck.pageCards !== 9 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || settingsCheck.hasQuotaCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {
