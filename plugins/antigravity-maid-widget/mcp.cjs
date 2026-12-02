@@ -8,7 +8,10 @@ const os = require('node:os');
 const http = require('node:http');
 const { StringDecoder } = require('node:string_decoder');
 
-const ACTIONS = ['show', 'hide', 'refresh', 'bounce', 'settings'];
+const ACTIONS = ['show', 'hide', 'refresh', 'bounce', 'celebrate', 'feed', 'settings'];
+const FUN_MODES = ['fortune', 'dice', 'coin', 'lunch', 'rps', 'feed', 'celebrate', 'pomodoro'];
+const RPS_CHOICES = ['rock', 'paper', 'scissors'];
+const SNACKS = ['fish', 'catnip'];
 const CHARACTER_NAMES = new Map([
   ['starcat-fragile', '星喵-脆皮'],
 ]);
@@ -16,15 +19,33 @@ const MAX_BYTES = 1024 * 1024;
 const TOOLS = [
   {
     name: 'get_widget_status',
-    description: '查看正在运行的 Antigravity 女仆挂件的安全状态、实时天气与本地 token 用量汇总。桌面挂件须先启动。',
+    description: '查看正在运行的 Antigravity 女仆挂件的安全状态、实时天气、亲密度/番茄钟进度与本地 token 用量汇总。桌面挂件须先启动。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { title: '查看女仆挂件状态', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   {
     name: 'control_widget',
-    description: '控制本机 Antigravity 女仆挂件：show 显示、hide 隐藏、refresh 刷新、bounce 弹跳互动、settings 打开设置。',
+    description: '控制本机 Antigravity 女仆挂件：show 显示、hide 隐藏、refresh 刷新、bounce 弹跳互动、celebrate 庆祝撒花、feed 投喂小鱼干、settings 打开设置。',
     inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ACTIONS } }, required: ['action'], additionalProperties: false },
     annotations: { title: '控制女仆挂件', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: 'play_with_maid',
+    description: '与桌面星喵女仆互动娱乐：fortune 今日码农抽签、dice 掷骰子、coin 抛硬币、lunch 今天吃什么、rps 石头剪刀布猜拳、feed 投喂小鱼干/猫薄荷、celebrate 撒花庆祝、pomodoro 启动/重置专注番茄钟。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: FUN_MODES },
+        choice: { type: 'string', enum: RPS_CHOICES, description: '仅 mode=rps 时必填：rock / paper / scissors' },
+        sides: { type: 'integer', minimum: 2, maximum: 100, description: '仅 mode=dice 时可选，默认 6（如 6、20、100）' },
+        reroll: { type: 'boolean', description: '仅 mode=fortune 时可选，true 表示改运重抽' },
+        snack: { type: 'string', enum: SNACKS, description: '仅 mode=feed 时可选：fish 或 catnip' },
+        minutes: { type: 'integer', minimum: 0, maximum: 120, description: '仅 mode=pomodoro 时可选，>0 启动对应分钟计时，0 重置' },
+      },
+      required: ['mode'],
+      additionalProperties: false,
+    },
+    annotations: { title: '星喵娱乐互动', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
 ];
 
@@ -140,8 +161,36 @@ async function dispatch(message) {
     catch (error) { return reply(toolResult(error.message, true)); }
   }
   if (name === 'control_widget') {
-    if (!ACTIONS.includes(args.action) || Object.keys(args).some(key => key !== 'action')) return fail(-32602, 'action 必须为 show、hide、refresh、bounce 或 settings。');
+    if (!ACTIONS.includes(args.action) || Object.keys(args).some(key => key !== 'action')) return fail(-32602, 'action 必须为 show、hide、refresh、bounce、celebrate、feed 或 settings。');
     try { return reply(toolResult(await desktopRequest('/action', { action: args.action }))); }
+    catch (error) { return reply(toolResult(error.message, true)); }
+  }
+  if (name === 'play_with_maid') {
+    const allowed = new Set(['mode', 'choice', 'sides', 'reroll', 'snack', 'minutes']);
+    if (!FUN_MODES.includes(args.mode) || Object.keys(args).some(key => !allowed.has(key))) {
+      return fail(-32602, 'play_with_maid 参数无效，请检查 mode 与可选参数。');
+    }
+    if (args.mode === 'rps' && !RPS_CHOICES.includes(args.choice)) {
+      return fail(-32602, '猜拳模式需要传入 choice：rock、paper 或 scissors。');
+    }
+    if (args.sides !== undefined && (!Number.isInteger(args.sides) || args.sides < 2 || args.sides > 100)) {
+      return fail(-32602, 'sides 必须为 2 到 100 之间的整数。');
+    }
+    if (args.snack !== undefined && !SNACKS.includes(args.snack)) {
+      return fail(-32602, 'snack 必须为 fish 或 catnip。');
+    }
+    if (args.minutes !== undefined && (!Number.isInteger(args.minutes) || args.minutes < 0 || args.minutes > 120)) {
+      return fail(-32602, 'minutes 必须为 0 到 120 之间的整数。');
+    }
+    if (args.reroll !== undefined && typeof args.reroll !== 'boolean') {
+      return fail(-32602, 'reroll 必须为布尔值。');
+    }
+    const payload = {
+      ...args,
+      switchPage: ['fortune', 'dice', 'coin', 'lunch', 'rps'].includes(args.mode) ? 'fun'
+        : args.mode === 'pomodoro' ? 'pomodoro' : undefined,
+    };
+    try { return reply(toolResult(await desktopRequest('/fun', payload))); }
     catch (error) { return reply(toolResult(error.message, true)); }
   }
   return fail(-32602, 'Unknown tool');
@@ -168,4 +217,4 @@ function runStdio() {
 }
 
 if (require.main === module) runStdio();
-module.exports = { ACTIONS, TOOLS, dataHome, dispatch, safeValue };
+module.exports = { ACTIONS, FUN_MODES, TOOLS, dataHome, dispatch, safeValue };

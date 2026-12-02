@@ -18,9 +18,13 @@ app.whenReady().then(async () => {
   const { CharacterLibrary } = require('../src/character-library.cjs');
   const demo = require('../src/demo.cjs');
   const { demoWeather } = require('../src/weather-service.cjs');
+  const { FunEngine } = require('../src/fun-engine.cjs');
   const { sanitize } = require('../src/settings.cjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-maid-smoke-data-'));
   const lib = new CharacterLibrary({ dataDir, assetRoot: path.join(root, 'assets') });
+  const funEngine = new FunEngine({ dataDir: null });
+  funEngine.pet({ count: 6 });
+  funEngine.feed({ snack: 'fish' });
   const characters = lib.list();
   if (characters.length !== 1 || !characters.every(c => c.available)) {
     throw new Error('Expected 1 available built-in Starcat character, got: ' + JSON.stringify(characters));
@@ -31,6 +35,7 @@ app.whenReady().then(async () => {
     settingsRevision: 1,
     snapshot: demo(),
     weather: demoWeather('C'),
+    fun: funEngine.snapshot(),
     demo: true,
     version: require('../package.json').version,
     characters,
@@ -54,6 +59,17 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('refresh', () => demoState.snapshot);
   ipcMain.handle('refresh-weather', () => demoWeather(demoState.settings.weatherUnit));
+  ipcMain.handle('fun-action', (_e, payload = {}) => {
+    if (payload.mode === 'feed') funEngine.feed({ snack: payload.snack });
+    else if (payload.mode === 'fortune') funEngine.fortune({ reroll: payload.reroll === true });
+    else if (payload.mode === 'rps') funEngine.playRps(payload.choice || 'rock');
+    else if (payload.mode === 'pomodoro-preset') funEngine.setPomodoroPreset(payload.minutes, payload.kind);
+    else if (payload.mode === 'pomodoro-start') funEngine.startPomodoro({ minutes: payload.minutes });
+    else if (payload.mode === 'pomodoro-pause') funEngine.pausePomodoro();
+    else if (payload.mode === 'pomodoro-reset') funEngine.resetPomodoro();
+    demoState.fun = funEngine.snapshot();
+    return { ok: true, fun: demoState.fun };
+  });
   ipcMain.handle('list-conversations', () => ({ status: 'ready', threads: [], selectedId: null, selectionMode: 'auto' }));
   ipcMain.handle('inspect-conversation', () => ({ status: 'unavailable' }));
   ipcMain.handle('action', () => {});
@@ -130,6 +146,20 @@ app.whenReady().then(async () => {
     fs.mkdirSync(screenshotDir, { recursive: true });
     await new Promise(r => setTimeout(r, 400));
     fs.writeFileSync(path.join(screenshotDir, 'widget-weather.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    // Next page -> Starcat Playground (fun)
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
+    await waitUntil(widgetWin, `!document.getElementById('fun-view').hidden && document.getElementById('fortune-tier').textContent.length > 0`);
+    await new Promise(r => setTimeout(r, 350));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-fun.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    // Next page -> Focus Pomodoro (pomodoro)
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
+    await waitUntil(widgetWin, `!document.getElementById('pomodoro-view').hidden && document.getElementById('pomo-time').textContent === '25:00'`);
+    await new Promise(r => setTimeout(r, 350));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-pomodoro.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    // Talk button -> Maid's Note (phrase)
     await widgetWin.webContents.executeJavaScript(`document.getElementById('talk').click(); true`);
     await waitUntil(widgetWin, `!document.getElementById('phrase-view').hidden && document.getElementById('phrase').textContent.length > 0`);
     await new Promise(r => setTimeout(r, 350));
@@ -146,7 +176,7 @@ app.whenReady().then(async () => {
     if (event.level === 'error' || event.level === 'warning') errors.push(`settings(${event.level}): ${event.message}`);
   });
   await settingsWin.loadFile(path.join(root, 'src', 'settings.html'));
-  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 1 && document.querySelectorAll('.bubble-page-card').length === 6`);
+  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 1 && document.querySelectorAll('.bubble-page-card').length === 8`);
 
   const settingsCheck = await settingsWin.webContents.executeJavaScript(`({
     title: document.title,
@@ -155,9 +185,10 @@ app.whenReady().then(async () => {
     statusText: document.getElementById('status-text').textContent,
     chatModelCount: document.getElementById('chat-config-model')?.options?.length || 0,
     hasWeatherCity: Boolean(document.getElementById('weatherCity')),
+    hasPetParticles: Boolean(document.getElementById('petParticles')),
     hasQuotaCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 1 || settingsCheck.pageCards !== 6 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || settingsCheck.hasQuotaCalibration) {
+  if (settingsCheck.charCards !== 1 || settingsCheck.pageCards !== 8 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || settingsCheck.hasQuotaCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {

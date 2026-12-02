@@ -5,7 +5,10 @@ const locale = () => i18n?.getLocale() || 'zh-CN';
 const $ = id => document.getElementById(id);
 const mirrorFlip = window.MaidMirrorFlip?.create({ image: $('maid-image') });
 let current, mode = 'weather', hideTimer, noticeTimer, phraseIndex = -1, lastTurnTimestamp, initializedTurn = false;
-const modes = ['weather','conversation','today','week','lastTurn','phrase','chat'];
+const modes = ['weather','fun','pomodoro','conversation','today','week','lastTurn','phrase','chat'];
+let activeFunTab = 'fortune';
+let showingRollUntil = 0;
+let petComboCount = 0, petComboResetTimer = null, pendingPets = 0, petFlushTimer = null;
 let miniChat;
 let conversationVisible = false, conversationRequest = 0, conversationPending = false;
 let conversationSelectionMode = 'auto';
@@ -214,7 +217,7 @@ function defaultBubblePage(settings = current?.settings || {}) {
   return visible.includes(selected) ? selected : visible[0];
 }
 function bubblePageName(id) {
-  return t(({weather:'时间与天气',conversation:'对话状态',today:'今日',week:'本周',lastTurn:'用量',phrase:'女仆',chat:'桌宠聊天'})[id] || '内容');
+  return t(({weather:'时间与天气',fun:'游乐场',pomodoro:'番茄钟',conversation:'对话状态',today:'今日',week:'本周',lastTurn:'用量',phrase:'女仆',chat:'桌宠聊天'})[id] || '内容');
 }
 function updatePageNavigation() {
   const visible = visibleBubblePages(), index = visible.indexOf(mode), disabled = visible.length < 2;
@@ -246,6 +249,8 @@ function setMode(value, persist = true) {
   $('bubble').setAttribute('aria-label', t('Antigravity {page}气泡', {page:$('bubble-label').textContent}));
   updatePageNavigation();
   if (mode === 'weather') renderClock();
+  if (mode === 'fun') renderFun(current?.fun);
+  if (mode === 'pomodoro') renderPomodoro(current?.fun);
   if (mode === 'phrase') nextPhrase();
   if (conversationVisible) {
     renderConversation(null);
@@ -462,6 +467,8 @@ function render(value) {
     $('bubble-label').textContent = bubblePageName(mode);
     $('bubble').setAttribute('aria-label', t('Antigravity {page}气泡', {page:$('bubble-label').textContent}));
     if (mode === 'phrase') renderPhrase();
+    renderFun(value.fun);
+    renderPomodoro(value.fun);
     if (conversationVisible) {
       if (lastConversationChoices) {
         const selected = $('conversation-select').value, selectionMode = conversationSelectionMode;
@@ -484,6 +491,8 @@ function render(value) {
   const weather = value.weather || {};
   renderClock();
   renderWeather(weather);
+  renderFun(value.fun);
+  renderPomodoro(value.fun);
   const weatherLive = ['live','demo'].includes(weather.status);
   const logLive = ['live','demo'].includes(data.status);
   $('connection').className = 'connection ' + (weatherLive || logLive ? 'live' : 'offline');
@@ -549,7 +558,7 @@ for (const target of [$('character'), $('bubble')]) {
   let start, moved = false;
   target.addEventListener('pointerdown', e => { if(e.button !== 0 || start || e.target.closest('button,select,option,input,form')) return; start = {x:e.screenX,y:e.screenY,pointerId:e.pointerId,interaction:target.id === 'character' && pressInteraction()}; moved = false; target.setPointerCapture(e.pointerId); window.maid.drag('start'); });
   target.addEventListener('pointermove', e => { if(!start || start.pointerId !== e.pointerId) return; if(e.buttons === 0) { cancel(e); return; } if(Math.hypot(e.screenX-start.x,e.screenY-start.y)>4) { if(!moved) { if(start.interaction && interactionHeld) { $('widget').classList.add('drag-interaction'); for(const id of ['character','bubble-motion']) $(id).classList.add('interaction-pressed'); } clearBounceMotion(true); } moved=true; } if(moved) window.maid.drag('move'); });
-  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else void doRefresh(); } else if(mode==='phrase') nextPhrase(); } };
+  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else if(mode === 'fun' || mode === 'pomodoro' || mode === 'chat') reveal(); else void doRefresh(); } else { handleCharacterPet(e); if(mode==='phrase') nextPhrase(); } } };
   const cancel = e => { if(start && start.pointerId === e.pointerId) { const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); clearBounceMotion(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); } };
   target.addEventListener('pointerup', finish);
   target.addEventListener('pointercancel', cancel);
@@ -593,9 +602,254 @@ document.addEventListener('pointermove', e => {
 });
 document.documentElement.addEventListener('pointerleave', () => { if (!interactionHeld) dismissCharacterFocus(); updateToolbarPointer(false); window.maid.pointerRegion(false); });
 $('character').addEventListener('pointerenter', reveal);
+const RPS_EMOJI = { rock: '✊', scissors: '✌️', paper: '✋' };
+const PARTICLE_PRESETS = {
+  hearts: { glyphs: ['♥', '♡', '✦', '🐾'], colors: ['#e469a4', '#b47be8', '#ff87b8', '#7d68d6'], count: 6 },
+  stars: { glyphs: ['✦', '★', '✧', '♪'], colors: ['#7d68d6', '#d49ef0', '#f4b441', '#67a6f0'], count: 7 },
+  sparkle: { glyphs: ['✦', '🌿', '✧', '♥'], colors: ['#5db98f', '#89d4a9', '#b47be8', '#f4b441'], count: 8 },
+  celebrate: { glyphs: ['✨', '★', '♥', '✦', '🎉'], colors: ['#e469a4', '#f4b441', '#6f64bf', '#55b992', '#64a8f2'], count: 13 },
+};
+
+function spawnParticles(presetName = 'hearts', origin = null) {
+  if (current?.settings?.petParticles === false) return;
+  const layer = $('particle-layer');
+  if (!layer) return;
+  const preset = PARTICLE_PRESETS[presetName] || PARTICLE_PRESETS.hearts;
+  const mirrored = $('widget').classList.contains('is-mirrored');
+  const baseX = origin?.x ?? (mirrored ? 164 : 216);
+  const baseY = origin?.y ?? 298;
+  for (let i = 0; i < preset.count; i++) {
+    const node = document.createElement('span');
+    node.className = 'maid-particle';
+    node.textContent = preset.glyphs[i % preset.glyphs.length];
+    const jitterX = (Math.random() - 0.5) * 86;
+    const jitterY = (Math.random() - 0.5) * 34;
+    const dx = (Math.random() - 0.5) * 96;
+    const dy = 48 + Math.random() * 58;
+    const rot = (Math.random() - 0.5) * 44;
+    const dur = 760 + Math.round(Math.random() * 340);
+    node.style.left = `${Math.max(24, Math.min(356, baseX + jitterX))}px`;
+    node.style.top = `${Math.max(40, Math.min(440, baseY + jitterY))}px`;
+    node.style.color = preset.colors[i % preset.colors.length];
+    node.style.fontSize = `${13 + Math.round(Math.random() * 6)}px`;
+    node.style.setProperty('--p-dx', `${dx.toFixed(1)}px`);
+    node.style.setProperty('--p-dy', `${dy.toFixed(1)}px`);
+    node.style.setProperty('--p-rot', `${rot.toFixed(1)}deg`);
+    node.style.setProperty('--p-dur', `${dur}ms`);
+    layer.append(node);
+    setTimeout(() => node.remove(), dur + 60);
+  }
+}
+
+function flushPendingPets() {
+  clearTimeout(petFlushTimer);
+  petFlushTimer = null;
+  if (pendingPets <= 0) return;
+  const count = pendingPets;
+  pendingPets = 0;
+  void window.maid.funAction?.({ mode: 'pet', count }).catch(() => {});
+}
+
+function handleCharacterPet(event) {
+  const scale = innerWidth / 380 || 1;
+  const origin = event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+    ? { x: event.clientX / scale, y: Math.max(230, event.clientY / scale - 16) }
+    : null;
+  petComboCount += 1;
+  clearTimeout(petComboResetTimer);
+  petComboResetTimer = setTimeout(() => { petComboCount = 0; }, 1450);
+  pendingPets += 1;
+  if (!petFlushTimer) petFlushTimer = setTimeout(flushPendingPets, 450);
+  if (petComboCount === 3) {
+    spawnParticles('hearts', origin);
+    showNotice(t('♥ ×3 星喵呼噜呼噜好开心喵～'));
+  } else if (petComboCount === 8) {
+    spawnParticles('stars', origin);
+    $('character').classList.remove('combo-wiggle');
+    void $('character').offsetWidth;
+    $('character').classList.add('combo-wiggle');
+    setTimeout(() => $('character').classList.remove('combo-wiggle'), 520);
+    showNotice(t('呜哇 8 连戳！脆皮要转晕啦～ 💫'));
+  } else if (petComboCount >= 15) {
+    petComboCount = 0;
+    spawnParticles('celebrate', origin);
+    showNotice(t('🌟 15 连击达成！今日 Bug 退散大祝福！'));
+  } else {
+    spawnParticles('hearts', origin);
+  }
+}
+
+function selectFunTab(tabId) {
+  if (!['fortune', 'rps', 'pet'].includes(tabId)) return;
+  activeFunTab = tabId;
+  for (const id of ['fortune', 'rps', 'pet']) {
+    const btn = $('fun-tab-' + id);
+    const panel = $('fun-panel-' + id);
+    const active = id === tabId;
+    if (btn) { btn.classList.toggle('is-active', active); btn.setAttribute('aria-selected', String(active)); }
+    if (panel) panel.hidden = !active;
+  }
+  reveal();
+}
+
+function renderFun(fun) {
+  if (!fun) return;
+  const en = locale() === 'en';
+  const f = fun.fortune;
+  if (f && $('fortune-tier')) {
+    $('fortune-tier').textContent = en ? f.tierEn : f.tierZh;
+    $('fortune-tier').style.background = f.tierColor || '';
+    const doText = en ? f.doEn : f.doZh;
+    const dontText = en ? f.dontEn : f.dontZh;
+    $('fortune-dos').textContent = en ? `Do: ${doText} · Avoid: ${dontText}` : `宜：${doText} · 忌：${dontText}`;
+    $('fortune-dos').title = $('fortune-dos').textContent;
+    const useRoll = fun.lastRoll && Date.now() < showingRollUntil;
+    $('fortune-text').textContent = useRoll
+      ? (en ? fun.lastRoll.labelEn : fun.lastRoll.labelZh)
+      : (en ? f.blessingEn : f.blessingZh);
+  }
+  const stats = fun.stats || {};
+  if ($('rps-arena')) {
+    if (fun.lastRps) {
+      const r = fun.lastRps;
+      const pIcon = RPS_EMOJI[r.playerChoice] || '✊';
+      const mIcon = RPS_EMOJI[r.maidChoice] || '✊';
+      const tag = r.outcome === 'win' ? t('你赢了！') : r.outcome === 'lose' ? t('星喵胜！') : t('平局！');
+      $('rps-arena').textContent = `${pIcon} vs ${mIcon} · ${tag}`;
+      $('rps-score').textContent = t('连胜 {s} · 胜 {w} / 负 {l} / 平 {d}', { s: stats.rpsStreak || 0, w: stats.rpsWins || 0, l: stats.rpsLosses || 0, d: stats.rpsDraws || 0 });
+    } else {
+      $('rps-arena').textContent = t('选一个和星喵猜拳喵！');
+      $('rps-score').textContent = t('历史最佳连胜 {best} · 胜 {w} 局', { best: stats.rpsBestStreak || 0, w: stats.rpsWins || 0 });
+    }
+  }
+  const aff = fun.affection;
+  if (aff && $('pet-level')) {
+    $('pet-level').textContent = `Lv.${aff.level}`;
+    $('pet-title').textContent = en ? aff.titleEn : aff.titleZh;
+    $('pet-xp-text').textContent = `${aff.levelXp}/${aff.nextLevelXp}`;
+    $('pet-xp-bar').style.width = `${aff.progressPercent || 0}%`;
+    $('pet-stats').textContent = t('摸头 {pats} · 投喂 {snacks} · 🍅 {pomo}', {
+      pats: stats.pats || 0,
+      snacks: stats.snacks || 0,
+      pomo: stats.pomodoroTotal || 0,
+    });
+  }
+}
+
+function formatMmSs(totalSec) {
+  const safe = Math.max(0, Math.floor(Number(totalSec) || 0));
+  const m = String(Math.floor(safe / 60)).padStart(2, '0');
+  const s = String(safe % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function renderPomodoro(fun) {
+  const pomo = fun?.pomodoro;
+  if (!pomo || !$('pomo-time')) return;
+  let rem = pomo.remainingSec;
+  if (pomo.status === 'running' && pomo.endsAt) {
+    rem = Math.max(0, Math.ceil((pomo.endsAt - Date.now()) / 1000));
+  }
+  const timeStr = formatMmSs(rem);
+  $('pomo-time').textContent = timeStr;
+  const pct = pomo.durationSec > 0 ? Math.max(0, Math.min(100, ((pomo.durationSec - rem) / pomo.durationSec) * 100)) : 0;
+  $('pomo-bar').style.width = `${pct}%`;
+  const toggleBtn = $('pomo-toggle');
+  if (pomo.status === 'running') toggleBtn.textContent = t('暂停');
+  else if (pomo.status === 'paused') toggleBtn.textContent = t('继续');
+  else toggleBtn.textContent = pomo.kind === 'break' ? t('开始摸鱼') : t('开始专注');
+  $('pomo-count').textContent = `🍅 ×${fun?.stats?.pomodoroToday || 0}`;
+  const mins = Math.round((pomo.durationSec || 1500) / 60);
+  for (const btn of document.querySelectorAll('.pomo-preset')) {
+    btn.classList.toggle('is-active', Number(btn.dataset.pomoMin) === mins);
+  }
+  const pill = $('weather-pomo-pill');
+  if (pill) {
+    const active = pomo.status === 'running' || pomo.status === 'paused';
+    pill.hidden = !active;
+    if (active) pill.textContent = `${pomo.kind === 'break' ? '☕' : '🍅'} ${timeStr}`;
+  }
+}
+
+for (const btn of document.querySelectorAll('.fun-tab')) {
+  btn.addEventListener('click', event => { event.stopPropagation(); selectFunTab(btn.dataset.funTab); });
+}
+$('fun-reroll')?.addEventListener('click', async event => {
+  event.stopPropagation(); showingRollUntil = 0;
+  await window.maid.funAction?.({ mode: 'fortune', reroll: true });
+});
+$('fun-dice')?.addEventListener('click', async event => {
+  event.stopPropagation(); showingRollUntil = Date.now() + 25000;
+  await window.maid.funAction?.({ mode: 'dice', sides: 20 });
+});
+$('fun-coin')?.addEventListener('click', async event => {
+  event.stopPropagation(); showingRollUntil = Date.now() + 25000;
+  await window.maid.funAction?.({ mode: 'coin' });
+});
+$('fun-lunch')?.addEventListener('click', async event => {
+  event.stopPropagation(); showingRollUntil = Date.now() + 25000;
+  await window.maid.funAction?.({ mode: 'lunch' });
+});
+for (const btn of document.querySelectorAll('.rps-btn')) {
+  btn.addEventListener('click', async event => {
+    event.stopPropagation();
+    await window.maid.funAction?.({ mode: 'rps', choice: btn.dataset.rps });
+  });
+}
+$('fun-feed-fish')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'feed', snack: 'fish' });
+});
+$('fun-feed-catnip')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'feed', snack: 'catnip' });
+});
+for (const btn of document.querySelectorAll('.pomo-preset')) {
+  btn.addEventListener('click', async event => {
+    event.stopPropagation();
+    await window.maid.funAction?.({ mode: 'pomodoro-preset', minutes: Number(btn.dataset.pomoMin), kind: btn.dataset.pomoKind });
+    reveal();
+  });
+}
+$('pomo-toggle')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  const status = current?.fun?.pomodoro?.status;
+  if (status === 'running') await window.maid.funAction?.({ mode: 'pomodoro-pause' });
+  else await window.maid.funAction?.({ mode: 'pomodoro-start' });
+  reveal();
+});
+$('pomo-reset')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'pomodoro-reset' });
+  reveal();
+});
+$('weather-pomo-pill')?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (visibleBubblePages().includes('pomodoro')) setMode('pomodoro');
+});
+
 const initialState = window.MaidPresence.connect(window.maid, visible => { if (!visible) { dismissNotices(); interactionKey = null; clearBounce(); dismissCharacterFocus(); dismissToolbar(); } });
-window.maid.onState(render); window.maid.onBounce(bounce); initialState.then(render);
+window.maid.onState(render);
+window.maid.onBounce(() => { bounce(); spawnParticles('stars'); });
+window.maid.onFunEvent?.(event => {
+  if (!event || typeof event !== 'object') return;
+  if (event.kind === 'roll') { showingRollUntil = Date.now() + 25000; renderFun(current?.fun); }
+  if (event.switchPage && visibleBubblePages().includes(event.switchPage)) setMode(event.switchPage, false);
+  if (event.funTab) selectFunTab(event.funTab);
+  if (event.particles) spawnParticles(event.particles);
+  if (event.bounce) bounce(true);
+  if (event.alarm) {
+    for (const id of ['character', 'bubble-motion']) {
+      $(id).classList.remove('account-alarm-bounce');
+      void $(id).offsetWidth;
+      $(id).classList.add('account-alarm-bounce');
+    }
+  }
+  if (event.notice) showNotice(event.notice);
+  reveal();
+});
+initialState.then(render);
 window.MaidInputFocus?.connect({ window, document, maid: window.maid });
 miniChat = window.MaidChatView?.mountMini({document,maid:window.maid,t,onFocus:()=>clearTimeout(hideTimer),onBlur:reveal});
 renderClock();
-setInterval(renderClock, 1000);
+setInterval(() => { renderClock(); renderPomodoro(current?.fun); }, 1000);

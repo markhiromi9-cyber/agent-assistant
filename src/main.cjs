@@ -15,6 +15,7 @@ const { launchThroughExplorer } = require('./windows-launch.cjs');
 const { prepareDataHome } = require('./data-home.cjs');
 const { readDesktopObservation } = require('./desktop-observation.cjs');
 const { WeatherService, demoWeather } = require('./weather-service.cjs');
+const { FunEngine } = require('./fun-engine.cjs');
 
 app.setName('antigravity-maid-widget');
 const demoMode = process.argv.includes('--demo');
@@ -29,7 +30,7 @@ let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
 
-let widget, settingsWindow, chatWindow, chatService, tray, source, weatherService, timer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let widget, settingsWindow, chatWindow, chatService, tray, source, weatherService, funEngine, timer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
 let followRegistered = null, followLaunchGeneration = 0, refreshGeneration = 0;
 const followSupported = process.platform === 'win32' && app.isPackaged && !demoMode;
 let followError = '';
@@ -48,6 +49,12 @@ function currentWeather() {
   if (demoMode) return demoWeather(settings.weatherUnit);
   return weatherService ? weatherService.snapshot() : { status: 'loading', unit: settings.weatherUnit };
 }
+function currentFun() {
+  return funEngine ? funEngine.snapshot() : null;
+}
+function sendFunEvent(payload) {
+  if (widget && !widget.isDestroyed()) widget.webContents.send('fun-event', payload);
+}
 function state() {
   const characters = library.list();
   const active = characters.find(item => item.id === settings.activeCharacterId && item.available) || characters.find(item => item.id === library.defaultId);
@@ -55,6 +62,7 @@ function state() {
   return {
     settings, settingsRevision, snapshot,
     weather: currentWeather(),
+    fun: currentFun(),
     demo: demoMode, version: app.getVersion(), characters, followSupported, followError: t(followError),
     windowContainment: windowModeState(), cornerDock: dock, visualPose: visualPoseState(dock),
     activeCharacterId: active.id, characterUrl: active.url, characterName: i18n.characterName(active),
@@ -397,6 +405,16 @@ function updateTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: t('显示女仆 · Ctrl+Alt+M'), click: show },
     { label: t('刷新天气与状态'), click: () => refresh({ manual: true }) },
+    {
+      label: t('星喵娱乐盒'),
+      submenu: [
+        { label: t('投喂小鱼干 🐟'), click: () => handleFunCommand({ mode: 'feed', snack: 'fish' }) },
+        { label: t('今日码农运势 🎋'), click: () => handleFunCommand({ mode: 'fortune', reroll: false, switchPage: 'fun' }) },
+        { label: t('今天吃什么 🍜'), click: () => handleFunCommand({ mode: 'lunch', switchPage: 'fun' }) },
+        { label: t('开始 25 分钟专注 🍅'), click: () => handleFunCommand({ mode: 'pomodoro', minutes: 25, switchPage: 'pomodoro' }) },
+        { label: t('庆祝撒花 ✨'), click: () => handleFunCommand({ mode: 'celebrate' }) },
+      ],
+    },
     { label: t('桌宠聊天'), click: openChatManager },
     { label: t('切换形象'), submenu: characterMenuItems() },
     { label: t('设置'), click: openSettings },
@@ -585,12 +603,122 @@ function secureWindow(win) {
   win.webContents.on('will-navigate', event => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
 }
+function handleFunCommand(input = {}) {
+  if (!funEngine) throw new Error(t('娱乐引擎尚未就绪'));
+  const mode = String(input.mode || input.type || '');
+  switch (mode) {
+    case 'pet': {
+      const snap = funEngine.pet({ count: input.count });
+      return { ok: true, fun: snap };
+    }
+    case 'feed': {
+      const res = funEngine.feed({ snack: input.snack });
+      sendFunEvent({
+        kind: 'feed',
+        particles: input.snack === 'catnip' ? 'sparkle' : 'hearts',
+        bounce: true,
+        notice: settings.language === 'en' ? res.messageEn : res.messageZh,
+      });
+      return { ok: true, ...res };
+    }
+    case 'fortune': {
+      const res = funEngine.fortune({ reroll: input.reroll === true });
+      const f = res.fortune;
+      const msg = settings.language === 'en'
+        ? `Today’s fortune: ${f.tierEn} · Do: ${f.doEn}`
+        : `今日运势【${f.tierZh}】· 宜：${f.doZh}`;
+      sendFunEvent({
+        kind: 'fortune',
+        particles: 'stars',
+        bounce: true,
+        switchPage: input.switchPage === 'fun' ? 'fun' : undefined,
+        funTab: input.switchPage === 'fun' ? 'fortune' : undefined,
+        notice: msg,
+      });
+      return { ok: true, ...res };
+    }
+    case 'dice':
+    case 'coin':
+    case 'lunch':
+    case 'roll': {
+      const rollKind = mode === 'roll' ? (input.kind || 'dice') : mode;
+      const res = funEngine.roll({ kind: rollKind, sides: input.sides });
+      const msg = settings.language === 'en' ? res.roll.labelEn : res.roll.labelZh;
+      sendFunEvent({
+        kind: 'roll',
+        particles: 'stars',
+        bounce: true,
+        switchPage: input.switchPage === 'fun' ? 'fun' : undefined,
+        funTab: input.switchPage === 'fun' ? 'fortune' : undefined,
+        notice: msg,
+      });
+      return { ok: true, ...res };
+    }
+    case 'rps': {
+      const res = funEngine.playRps(input.choice);
+      const msg = settings.language === 'en' ? res.round.reactionEn : res.round.reactionZh;
+      sendFunEvent({
+        kind: 'rps',
+        particles: res.round.outcome === 'win' ? 'celebrate' : 'hearts',
+        bounce: true,
+        switchPage: input.switchPage === 'fun' ? 'fun' : undefined,
+        funTab: input.switchPage === 'fun' ? 'rps' : undefined,
+        notice: msg,
+      });
+      return { ok: true, ...res };
+    }
+    case 'celebrate': {
+      const msg = settings.language === 'en' ? 'Yay! Starcat sends you sparkling luck! ✨' : '星喵为你撒花庆祝，Bug 退散喵！✨';
+      sendFunEvent({ kind: 'celebrate', particles: 'celebrate', bounce: true, notice: msg });
+      return { ok: true, message: msg, fun: funEngine.snapshot() };
+    }
+    case 'pomodoro': {
+      const mins = Number(input.minutes);
+      if (Number.isFinite(mins) && mins <= 0) {
+        const snap = funEngine.resetPomodoro();
+        sendFunEvent({ kind: 'pomodoro', notice: t('番茄钟已重置') });
+        return { ok: true, pomodoro: snap.pomodoro, fun: snap };
+      }
+      const snap = funEngine.startPomodoro({ minutes: Number.isFinite(mins) ? mins : 25, kind: input.kind });
+      const labelMins = Math.round(snap.pomodoro.durationSec / 60);
+      sendFunEvent({
+        kind: 'pomodoro',
+        particles: 'stars',
+        bounce: true,
+        switchPage: input.switchPage === 'pomodoro' ? 'pomodoro' : undefined,
+        notice: t('专注计时已开始：{m} 分钟 🍅', { m: labelMins }),
+      });
+      return { ok: true, pomodoro: snap.pomodoro, fun: snap };
+    }
+    case 'pomodoro-preset': {
+      const snap = funEngine.setPomodoroPreset(input.minutes, input.kind);
+      return { ok: true, pomodoro: snap.pomodoro, fun: snap };
+    }
+    case 'pomodoro-start': {
+      const snap = funEngine.startPomodoro({ minutes: input.minutes, kind: input.kind });
+      return { ok: true, pomodoro: snap.pomodoro, fun: snap };
+    }
+    case 'pomodoro-pause': {
+      const snap = funEngine.pausePomodoro();
+      return { ok: true, pomodoro: snap.pomodoro, fun: snap };
+    }
+    case 'pomodoro-reset': {
+      const snap = funEngine.resetPomodoro();
+      return { ok: true, pomodoro: snap.pomodoro, fun: snap };
+    }
+    default:
+      throw new Error(t('未知娱乐操作'));
+  }
+}
+
 function action(name) {
   switch (name) {
     case 'show': show(); break;
     case 'hide': hide(); break;
     case 'refresh': return refresh({ manual: true });
     case 'bounce': if (widget && !widget.isDestroyed()) widget.webContents.send('bounce'); break;
+    case 'celebrate': return handleFunCommand({ mode: 'celebrate' });
+    case 'feed': return handleFunCommand({ mode: 'feed', snack: 'fish' });
     case 'settings': openSettings(); break;
     default: throw new Error(t('未知操作'));
   }
@@ -704,6 +832,7 @@ function setupIpc() {
     if (demoMode) return demoWeather(settings.weatherUnit);
     return weatherService ? await weatherService.refresh({ force: true }) : currentWeather();
   });
+  handle('fun-action', (_event, payload) => handleFunCommand(payload || {}));
   handle('list-conversations', () => passiveConversationServices().target.list());
   handle('select-conversation', async (_event, id) => {
     const services = passiveConversationServices();
@@ -813,11 +942,19 @@ async function startControl() {
       if (req.method === 'GET' && req.url === '/status') {
         const character = state();
         reply(200, JSON.stringify({
-          ...snapshot, weather: currentWeather(), visible: widget.isVisible(), demo: demoMode,
+          ...snapshot, weather: currentWeather(), fun: currentFun(), visible: widget.isVisible(), demo: demoMode,
           version: app.getVersion(), activeCharacterId: character.activeCharacterId, characterName: character.characterName,
           characterCount: character.characters.length, followAntigravity: settings.followAntigravity, followSupported, followError,
           stayInAntigravityWindow: settings.stayInAntigravityWindow, windowContainment: windowModeState(),
         }));
+        return;
+      }
+      if (req.method === 'POST' && req.url === '/fun') {
+        let body = '';
+        for await (const chunk of req) { body += chunk; if (body.length > 4096) { reply(413, '{}'); return; } }
+        const input = JSON.parse(body || '{}');
+        const result = handleFunCommand(input);
+        reply(200, JSON.stringify(result));
         return;
       }
       if (req.method === 'POST' && req.url === '/hook') {
@@ -860,6 +997,17 @@ else {
     });
     if (!library.get(settings.activeCharacterId)?.available) settings.activeCharacterId = library.defaultId;
     source = new AntigravityDataSource({ dataDir, getSettings: () => settings });
+    funEngine = new FunEngine({
+      dataDir: demoMode ? null : dataDir,
+      onUpdate: () => { if (!quitting) broadcast(); },
+      onPomodoroComplete: ({ kind }) => {
+        if (quitting) return;
+        const msg = kind === 'break'
+          ? t('休息时间到啦，回来继续闪闪发光喵～ ✨')
+          : t('专注完成！起来喝口水伸个懒腰喵～ 🍅✨');
+        sendFunEvent({ kind: 'pomodoro-done', particles: 'celebrate', bounce: true, alarm: true, switchPage: 'pomodoro', notice: msg });
+      },
+    });
     if (!demoMode) {
       stopStateWatch = watchStateChanges({ dataDir, onChange: stateFileChanged });
       weatherService = new WeatherService({
@@ -918,6 +1066,7 @@ app.on('before-quit', event => {
   try { chatService?.close(); } catch { event.preventDefault(); return; }
   cancelPose(true);
   weatherService?.close();
+  funEngine?.close();
   quitting = true; clearInterval(timer); clearTimeout(stateRefreshTimer); windowMode?.close(); stopStateWatch?.(); desktopMonitor?.stop(); globalShortcut.unregisterAll(); source?.close(); controlServer?.close();
   if (ownsControl) try { fs.unlinkSync(path.join(dataDir, 'control.json')); } catch {}
 });

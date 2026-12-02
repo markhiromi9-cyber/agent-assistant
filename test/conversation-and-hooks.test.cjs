@@ -71,7 +71,7 @@ test('MCP server protocol responds cleanly and redacts secrets / custom labels',
   assert.equal(init.result.serverInfo.name, 'antigravity-maid-widget');
 
   const tools = await dispatch({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  assert.deepEqual(tools.result.tools.map(t => t.name), ['get_widget_status', 'control_widget']);
+  assert.deepEqual(tools.result.tools.map(t => t.name), ['get_widget_status', 'control_widget', 'play_with_maid']);
 
   const scrubbed = safeValue({
     activeCharacterId: 'starcat-fragile',

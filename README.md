@@ -8,9 +8,9 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 
 ## Screenshots
 
-| Live Clock & Weather + Starcat Maid | Maid's Note Bubble | Settings & Character Library |
-| --- | --- | --- |
-| [<img src="docs/screenshots/widget-weather.png" width="240" alt="Starcat Maid desktop widget showing live clock and weather">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-phrase.png" width="240" alt="Starcat Maid custom phrase bubble">](docs/screenshots/widget-phrase.png) | [<img src="docs/screenshots/settings-appearance.png" width="260" alt="Settings window with Starcat Fragile character library">](docs/screenshots/settings-appearance.png) |
+| Live Clock & Weather | Starcat Playground (Fortune / RPS / Pet) | Focus Pomodoro Timer | Settings & Character Library |
+| --- | --- | --- | --- |
+| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Starcat Maid desktop widget showing live clock and weather">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="Starcat Playground with daily coding fortune, dice, meal picker, RPS, and pet feeding">](docs/screenshots/widget-fun.png) | [<img src="docs/screenshots/widget-pomodoro.png" width="195" alt="Starcat Maid built-in Focus Pomodoro timer">](docs/screenshots/widget-pomodoro.png) | [<img src="docs/screenshots/settings-appearance.png" width="210" alt="Settings window with Starcat Fragile character library">](docs/screenshots/settings-appearance.png) |
 
 ## Features
 
@@ -30,11 +30,17 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
   - Displays project/workspace name, real context window usage, Git uncommitted file count, and recorded compaction count.
 - **Window & Desktop Integration**:
   - Optional **Launch with Antigravity** (Windows background helper) and **Stay inside the Antigravity window** (follows Antigravity Desktop / IDE bounds and minimize/restore state).
+- **Starcat Playground & Interactive Fun (`v0.4.0`)**:
+  - **Daily Coding Fortune & Decision Oracle**: Draw a deterministic daily programmer fortune (*Great Luck* → *Break Luck*, Do / Avoid tips, reroll option), roll a **D20**, flip a **decision coin**, or let Starcat solve **"What to eat?"**.
+  - **Rock-Paper-Scissors vs Starcat**: Play RPS directly inside the bubble with animated reveals, win-streak tracking, and cute reactions.
+  - **Petting Particles, Rapid-Tap Combos & Affection Leveling**: Clicking Starcat spawns floating pastel heart/star particles (toggleable in **Settings → Interaction & Sound**), triggers 3× / 8× / 15× combo easter eggs, and lets you feed **Dried Fish (`🐟`)** or **Catnip (`🌿`)** to level up persistent affection (`Lv.1–Lv.99` with titles, saved locally in `~/.antigravity-maid-widget/fun-state.json`).
+  - **Focus Pomodoro Timer (`25m / 15m / 5m`)**: Built-in countdown with progress bar, today's `🍅` counter, a live mini-pill on the Clock & Weather page while running, and a celebratory bounce + hydration reminder on finish.
 - **Native Antigravity Plugin (MCP + Lifecycle Hooks + Skill)**:
   - Ships in `plugins/antigravity-maid-widget/` with `plugin.json`, `mcp_config.json`, `hooks.json` (`SessionStart`, `PreInvocation`, `PostInvocation`, `Stop`), and `skills/antigravity-maid/SKILL.md`.
+  - Exposes **`get_widget_status`**, **`control_widget`** (`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `settings`), and **`play_with_maid`** (`fortune` / `dice` / `coin` / `lunch` / `rps` / `feed` / `celebrate` / `pomodoro`) directly inside Antigravity chat.
   - Loopback-only control server (`127.0.0.1` + per-session random Bearer token in `~/.antigravity-maid-widget/control.json`).
 - **Configurable Bubble Pages & Optional Companion Chat**:
-  - Reorder, hide, and star any of the 6 core bubble pages (**Clock & Weather**, **Conversation**, **Today**, **This Week**, **Latest Turn**, **Maid's Note**) via drag-and-drop (SortableJS) or keyboard.
+  - Reorder, hide, and star any of the 8 core bubble pages (**Clock & Weather**, **Starcat Playground**, **Focus Pomodoro**, **Conversation**, **Today**, **This Week**, **Latest Turn**, **Maid's Note**) via drag-and-drop (SortableJS) or keyboard.
   - Includes the optional Companion Chat & Memory manager (`chat-page.html`) supporting both `agy` CLI and Google AI Studio `GEMINI_API_KEY`.
 
 ## Quick Start
@@ -67,7 +73,7 @@ npm run install:plugin
 This installs the bundle into `~/.gemini/config/plugins/antigravity-maid-widget/`, enabling:
 1. Instant turn-completion "duang!" notifications via `Stop` hook
 2. Real-time active conversation & workspace sync for the Conversation bubble page
-3. MCP tools `get_widget_status` and `control_widget` inside Antigravity
+3. MCP tools `get_widget_status`, `control_widget`, and `play_with_maid` inside Antigravity
 
 To uninstall the plugin later:
 

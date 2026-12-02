@@ -8,9 +8,9 @@
 
 ## 界面预览
 
-| 实时时间天气与星喵女仆 | 女仆台词气泡 | 设置与星喵形象库 |
-| --- | --- | --- |
-| [<img src="docs/screenshots/widget-weather.png" width="240" alt="星喵女仆时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-phrase.png" width="240" alt="星喵女仆台词气泡">](docs/screenshots/widget-phrase.png) | [<img src="docs/screenshots/settings-appearance.png" width="260" alt="外观与形象库设置页">](docs/screenshots/settings-appearance.png) |
+| 实时时间与天气 | 星喵游乐场（运势 / 猜拳 / 投喂） | 专注番茄钟 | 设置与星喵形象库 |
+| --- | --- | --- | --- |
+| [<img src="docs/screenshots/widget-weather.png" width="195" alt="星喵女仆时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="星喵游乐场：今日运势、骰子、今天吃什么、猜拳与投喂">](docs/screenshots/widget-fun.png) | [<img src="docs/screenshots/widget-pomodoro.png" width="195" alt="星喵专注番茄钟气泡">](docs/screenshots/widget-pomodoro.png) | [<img src="docs/screenshots/settings-appearance.png" width="210" alt="外观与形象库设置页">](docs/screenshots/settings-appearance.png) |
 
 ## 核心功能
 
@@ -29,11 +29,17 @@
   - 实时显示所属项目/工作区、真实上下文占用百分比、Git 未提交文件数与压缩次数。
 - **窗口跟随与内嵌**：
   - 支持 **跟随 Antigravity 桌面端** 自动启停与 **固定在 Antigravity 窗口内** 显示（随主窗口移动、最小化与恢复）。
+- **星喵游乐场与趣味互动（`v0.4.0` 新增）**：
+  - **今日码农运势 & 决策小玩具**：每日一签（大吉～摸鱼吉、宜/忌提示、支持改运重抽），内置 **🎲 D20 骰子**、**🪙 决策硬币** 与拯救选择困难症的 **🍜 今天吃什么**。
+  - **石头剪刀布猜拳**：直接在气泡里和星喵对决，记录连胜与历史战绩，触发专属俏皮反应。
+  - **摸头粒子特效、连击彩蛋与亲密度养成**：轻点星喵飘出主题配色爱心/星光粒子（可在「设置 → 交互与声音」随时开关），连续轻戳触发 `3 / 8 / 15` 连击彩蛋；可**投喂小鱼干 🐟 / 猫薄荷 🌿** 提升亲密度等级（`Lv.1–Lv.99` 及专属称号，保存在本机 `~/.antigravity-maid-widget/fun-state.json`）。
+  - **专注番茄钟（`25m / 15m / 5m`）**：倒计时进度条与今日番茄计数（`🍅 × N`），切回时间天气页时自动显示迷你角标，计时结束自动弹跳撒花并提醒喝水护眼。
 - **原生 Antigravity 插件（MCP + Hooks + Skill）**：
   - 内置 `plugins/antigravity-maid-widget/`，包含 `plugin.json`、`mcp_config.json`、`hooks.json`（`SessionStart` / `PreInvocation` / `PostInvocation` / `Stop`）与 `SKILL.md`。
+  - 提供 **`get_widget_status`**、**`control_widget`**（`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `settings`）以及全新的 **`play_with_maid`** 娱乐工具，可在 Antigravity 对话中直接让星喵抽签、掷骰子、选午饭、猜拳、喂小鱼干、开番茄钟或撒花庆祝。
   - 本地仅监听 `127.0.0.1` 回环地址并使用每次启动随机生成的 Bearer Token（保存在 `~/.antigravity-maid-widget/control.json`）。
 - **气泡自由排序与伴侣聊天**：
-  - 6 页核心气泡（**时间与天气**、**对话状态**、**今日用量**、**本周用量**、**最近一轮**、**女仆台词**）支持拖拽排序（SortableJS）、单独隐藏与星标设启动默认页；内置可选的桌宠聊天与长期记忆管理面板。
+  - 8 页核心气泡（**时间与天气**、**星喵游乐场**、**专注番茄钟**、**对话状态**、**今日用量**、**本周用量**、**最近一轮**、**女仆台词**）支持拖拽排序（SortableJS）、单独隐藏与星标设启动默认页；内置可选的桌宠聊天与长期记忆管理面板。
 
 ## 快速开始
 
@@ -65,7 +71,7 @@ npm run install:plugin
 脚本会将插件安装到 `~/.gemini/config/plugins/antigravity-maid-widget/`，安装后即可获得：
 1. Antigravity 每轮回复结束时通过 `Stop` Hook 秒级通知挂件刷新并弹跳（duang!）
 2. 自动同步当前活跃对话 ID 与工作区路径，精确展示上下文和 Git 未提交文件数
-3. 在 Antigravity 对话中直接调用 `get_widget_status` 与 `control_widget` MCP 工具
+3. 在 Antigravity 对话中直接调用 `get_widget_status`、`control_widget` 与 `play_with_maid` MCP 工具
 
 卸载插件：
 

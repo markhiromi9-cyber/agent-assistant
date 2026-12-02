@@ -1,12 +1,12 @@
 {
   "name": "antigravity-maid-widget",
   "displayName": "Antigravity Maid Widget",
-  "version": "0.3.0",
-  "description": "Control and inspect your local Antigravity desktop maid companion widget, track real token usage, and trigger turn-completion alerts.",
+  "version": "0.4.0",
+  "description": "Control and play with your local Antigravity desktop maid widget: check live weather & usage, draw daily coding fortunes, play RPS, roll dice/lunch picker, feed fish snacks, or run a Pomodoro timer.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [
-    "Check my Antigravity maid widget status and today's token usage",
-    "Make my desktop maid widget bounce and refresh its snapshot",
-    "Hide or show the Antigravity maid widget on my desktop"
+    "Draw today's coding fortune with my Starcat maid widget",
+    "Play rock-paper-scissors with Starcat or ask her what to eat for lunch",
+    "Feed Starcat a fish snack and start a 25-minute Pomodoro focus timer"
   ]
 }
