@@ -4,18 +4,14 @@ const t = (source, params = {}) => i18n?.t(source, params) ?? source.replace(/\{
 const locale = () => i18n?.getLocale() || 'zh-CN';
 const $ = id => document.getElementById(id);
 const mirrorFlip = window.MaidMirrorFlip?.create({ image: $('maid-image') });
-let current, mode = 'quota', hideTimer, noticeTimer, phraseIndex = -1, lastTurnTimestamp, initializedTurn = false;
-let displayed = null, animationId;
-const modes = ['quota','conversation','accounts','today','week','lastTurn','phrase','resetForecast','chat'];
+let current, mode = 'weather', hideTimer, noticeTimer, phraseIndex = -1, lastTurnTimestamp, initializedTurn = false;
+const modes = ['weather','conversation','today','week','lastTurn','phrase','chat'];
 let miniChat;
 let conversationVisible = false, conversationRequest = 0, conversationPending = false;
 let conversationSelectionMode = 'auto';
 let lastConversationResult = null, lastConversationLoading = false, lastConversationChoices = null;
 let modeWriteGeneration = 0, modeWritePending = 0, lastSettingsRevision = -1;
-const accountCards = new Map(), accountResetEvents = new Map();
-let accountRequest = 0, accountFeedbackTimer;
-let accountFeedbackSource = '本机 5 小时滑动窗口记录';
-let resetForecastPending = false, resetForecastGeneration = 0;
+let noticeGeneration = 0;
 function clearBounceMotion(keepPressed = false) { for (const id of ['character', 'bubble-motion']) { $(id).classList.remove('bounce', 'account-alarm-bounce'); if (!keepPressed) $(id).classList.remove('interaction-pressed'); } if (!keepPressed) $('widget').classList.remove('drag-interaction'); }
 function clearBounce() { interactionHeld = false; interactionSound?.stop(); clearBounceMotion(); }
 const themeCache = new Map();
@@ -111,23 +107,95 @@ function renderTokens(id, value) {
   $(id).textContent = compact(value)+' tokens';
   $(id).title = typeof value === 'number' && Number.isFinite(value) ? tokenInteger.format(value)+' tokens' : t('暂未取得用量数据');
 }
-function windowName(minutes) { return !minutes ? t('当前窗口') : minutes >= 10080 ? t('周额度') : minutes >= 1440 ? t('{days}天额度', {days:Math.round(minutes / 1440)}) : t('{hours}小时额度', {hours:minutes / 60}); }
-function selectedBucket() { return current?.snapshot?.buckets?.find(b => b.id === current.settings.bucketId) || current?.snapshot?.buckets?.[0]; }
-function roll(value) {
-  cancelAnimationFrame(animationId);
-  if (!Number.isFinite(value)) { $('remaining').textContent = '--'; displayed = null; return; }
-  const from = displayed ?? value, start = performance.now();
-  const step = time => { const p = Math.min(1, (time-start)/650); displayed = from+(value-from)*(1-Math.pow(1-p,3)); $('remaining').textContent = Number(displayed.toFixed(1)).toString(); if (p < 1) animationId = requestAnimationFrame(step); };
-  animationId = requestAnimationFrame(step);
+function renderClock() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  $('clock-time').textContent = `${hh}:${mm}`;
+  $('clock-seconds').textContent = `:${ss}`;
+  const loc = locale();
+  try {
+    if (loc === 'en') {
+      $('clock-date').textContent = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(now);
+    } else {
+      const m = now.getMonth() + 1;
+      const d = now.getDate();
+      const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+      $('clock-date').textContent = `${m}月${d}日 ${weekdays[now.getDay()]}`;
+    }
+  } catch {
+    $('clock-date').textContent = now.toLocaleDateString();
+  }
 }
-function countdown() {
-  const p = selectedBucket()?.primary;
-  if (!Number.isFinite(p?.resetsAt)) { $('countdown').textContent = '--:--:--'; return; }
-  const secs = Math.max(0, Math.ceil(p.resetsAt - Date.now()/1000));
-  const h = Math.floor(secs/3600), m = Math.floor(secs%3600/60), s = secs%60;
-  $('countdown').textContent = `${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
-  $('reset-tag').textContent = t(secs ? '重置' : '待刷新');
+
+const WEATHER_ICON_PATHS = {
+  'clear': '<circle cx="12" cy="12" r="4.5" fill="currentColor" opacity="0.22"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  'mostly-clear': '<circle cx="12" cy="12" r="4.5" fill="currentColor" opacity="0.22"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  'clear-night': '<path d="M19.2 14.8A7.5 7.5 0 0 1 9.2 4.8a7.5 7.5 0 1 0 10 10Z" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  'partly-cloudy': '<circle cx="9.2" cy="9.2" r="3.2" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-width="1.6"/><path d="M9.2 3.4v1.4M3.4 9.2h1.4M5.1 5.1l1 1M13.3 5.1l-1 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M8.5 18.5h8.2a3.3 3.3 0 0 0 .5-6.56A4.7 4.7 0 0 0 8.2 11a3.7 3.7 0 0 0 .3 7.5Z" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+  'partly-cloudy-night': '<path d="M12.2 7.8a4.2 4.2 0 0 1-5-4.9 4.5 4.5 0 0 0-2.6 4.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M8.5 18.5h8.2a3.3 3.3 0 0 0 .5-6.56A4.7 4.7 0 0 0 8.2 11a3.7 3.7 0 0 0 .3 7.5Z" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+  'cloudy': '<path d="M7.5 18.5h9.4a3.6 3.6 0 0 0 .6-7.15A5.3 5.3 0 0 0 7.2 10a4.2 4.2 0 0 0 .3 8.5Z" fill="currentColor" opacity="0.18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+  'fog': '<path d="M7.2 13.5h9.6a3 3 0 0 0 .4-5.97A4.5 4.5 0 0 0 8.4 6.8a3.4 3.4 0 0 0-1.2 6.7Z" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 16.8h15M6.5 19.8h11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  'drizzle': '<path d="M7.2 14.5h9.4a3.2 3.2 0 0 0 .5-6.36A4.8 4.8 0 0 0 7.7 7.2a3.7 3.7 0 0 0-.5 7.3Z" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 17.5l-.8 2M12.3 17.5l-.8 2M16 17.5l-.8 2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  'rain': '<path d="M7.2 14.2h9.4a3.2 3.2 0 0 0 .5-6.36A4.8 4.8 0 0 0 7.7 6.9a3.7 3.7 0 0 0-.5 7.3Z" fill="currentColor" opacity="0.18" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 16.8l-1.2 3.4M12.5 16.8l-1.2 3.4M16.5 16.8l-1.2 3.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  'snow': '<path d="M7.2 14.2h9.4a3.2 3.2 0 0 0 .5-6.36A4.8 4.8 0 0 0 7.7 6.9a3.7 3.7 0 0 0-.5 7.3Z" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-width="1.7"/><circle cx="8.5" cy="18" r="1.1" fill="currentColor"/><circle cx="12.2" cy="19.3" r="1.1" fill="currentColor"/><circle cx="15.8" cy="18" r="1.1" fill="currentColor"/>',
+  'thunder': '<path d="M7.2 14h9.4a3.2 3.2 0 0 0 .5-6.36A4.8 4.8 0 0 0 7.7 6.7a3.7 3.7 0 0 0-.5 7.3Z" fill="currentColor" opacity="0.18" stroke="currentColor" stroke-width="1.7"/><path d="M12.8 14.5l-2.3 3.6h2.2l-1.2 3.2 3.6-4.4h-2.2l1.1-2.4" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>',
+};
+
+let lastWeatherIconKey = null;
+function renderWeatherIcon(iconKey) {
+  const key = WEATHER_ICON_PATHS[iconKey] ? iconKey : 'partly-cloudy';
+  if (key === lastWeatherIconKey && $('weather-icon').childElementCount > 0) return;
+  lastWeatherIconKey = key;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = WEATHER_ICON_PATHS[key];
+  $('weather-icon').replaceChildren(svg);
 }
+
+function renderWeather(weather) {
+  const card = $('weather-card');
+  const loc = locale();
+  const data = weather || {};
+  renderWeatherIcon(data.icon || 'partly-cloudy');
+  const hasTemp = typeof data.temperature === 'number' && Number.isFinite(data.temperature);
+  card.classList.toggle('is-offline', !hasTemp);
+  const unit = data.unit === 'F' ? '°F' : '°';
+  $('weather-temp').textContent = hasTemp ? `${data.temperature}${unit}` : '--°';
+  const condition = loc === 'en' ? (data.conditionEn || t('天气读取中…')) : (data.conditionZh || t('天气读取中…'));
+  const city = loc === 'en' && data.cityEn ? data.cityEn : (data.city || '');
+  $('weather-condition').textContent = city ? `${condition} · ${city}` : condition;
+  if (hasTemp) {
+    const parts = [];
+    if (Number.isFinite(data.tempMin) && Number.isFinite(data.tempMax)) {
+      parts.push(`${data.tempMin}°~${data.tempMax}°`);
+    }
+    if (Number.isFinite(data.humidity)) {
+      parts.push(t('湿度 {n}%', { n: data.humidity }));
+    }
+    $('weather-details').textContent = parts.join(' · ') || t('点击刷新天气');
+  } else {
+    $('weather-details').textContent = data.status === 'loading' ? t('正在获取天气…') : t('点击气泡刷新天气');
+  }
+  const tipLines = [];
+  if (hasTemp) {
+    const feels = Number.isFinite(data.feelsLike) ? t('体感 {t}{u}', { t: data.feelsLike, u: unit }) : '';
+    const wind = Number.isFinite(data.windKmh) ? t('风速 {w} km/h', { w: data.windKmh }) : '';
+    const extra = [feels, wind].filter(Boolean).join(' · ');
+    if (extra) tipLines.push(extra);
+    if (data.updatedAt) {
+      const updated = new Date(data.updatedAt).toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+      tipLines.push(t('天气更新于 {time}', { time: updated }));
+    }
+  } else if (data.error) {
+    tipLines.push(t(data.error));
+  }
+  card.title = tipLines.join('\n');
+}
+
 function renderPhrase() {
   const list = current?.settings?.phrases || ['脆皮已上线，但写代码还是要全力以赴喵～'];
   const source = list[Math.max(0, phraseIndex)] || '';
@@ -136,70 +204,17 @@ function renderPhrase() {
   fitPhraseText();
 }
 function nextPhrase() { const list = current?.settings?.phrases || ['脆皮已上线，但写代码还是要全力以赴喵～']; phraseIndex = (phraseIndex + 1) % list.length; renderPhrase(); }
-function resetForecastTime(value) {
-  const date = typeof value === 'string' ? new Date(value) : null;
-  return date && Number.isFinite(date.getTime()) ? date.toLocaleString(locale(), {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}) : '--';
-}
-function resetForecastSignal(data) {
-  const signal = data?.signal, at = signal && Date.parse(signal.at);
-  return ['live','demo','stale','offline'].includes(data?.status) && Number.isFinite(at) && at <= Date.now() + 5 * 60_000 ? signal : null;
-}
-function updateResetForecastDeadline(data = current?.resetForecast) {
-  const signal = resetForecastSignal(data);
-  if (!signal) return;
-  const cached = !['live','demo'].includes(data.status), deadline = Date.parse(signal.deadlineAt), observation = signal.deadlineKind === 'observation', reportedDone = signal.pending === 'done';
-  const remaining = signal.state === 'expired' ? 0 : Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : null;
-  $('reset-deadline').textContent = reportedDone ? t('仍待核实') : remaining === null ? t('时间待公布') : [Math.floor(remaining / 3600), Math.floor(remaining % 3600 / 60), remaining % 60].map(value => String(value).padStart(2,'0')).join(':');
-  $('reset-deadline').classList.toggle('deadline-unknown', reportedDone || remaining === null);
-  $('reset-deadline-label').textContent = t(cached ? reportedDone ? '缓存消息 · 待联网核实' : '缓存截止 · 待核实' : reportedDone ? 'Tibo 自述 · 待确认' : signal.state === 'expired' ? observation ? '观察窗口已过 · 待确认' : '承诺窗口已过 · 待确认' : remaining === null ? '公告时间 · 待确认' : remaining === 0 ? observation ? '已到观察时间 · 待确认' : '已到公告时间 · 待确认' : observation ? '观察截止 · 待确认' : '公告截止 · 待确认');
-  $('reset-announcement').title = [Number.isFinite(deadline) ? t(observation ? '观察窗口：{time}' : '公告窗口：{time}', {time:resetForecastTime(signal.deadlineAt)}) : t('没有可核实的公告截止时间'), typeof signal.deadlineQuote === 'string' ? signal.deadlineQuote.slice(0,500) : ''].filter(Boolean).join('\n');
-}
-function renderResetForecast(value = current?.resetForecast) {
-  resetForecastGeneration++;
-  const data = value || {status:'connecting'}, live = ['live','demo'].includes(data.status);
-  const probability = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? `${Math.round(value)}%` : '--';
-  $('reset-probability-24').textContent = probability(data.probability24h);
-  $('reset-probability-48').textContent = probability(data.probability48h);
-  const signal = resetForecastSignal(data);
-  $('reset-signal').textContent = t(signal ? !live ? '缓存信号 · 待核实' : signal.pending === 'done' ? '窗口已刷新' : signal.state === 'expired' ? signal.deadlineKind === 'observation' ? '观察窗口已过' : '承诺窗口已过' : signal.pending === 'on_its_way' ? '重置正在路上' : signal.kind === 'promise' ? '5h 滑动窗口运行中' : '5h 滑动窗口运行中' : live ? '暂无新信号' : '窗口状态待刷新');
-  $('reset-signal').title = signal ? [typeof signal.summary === 'string' ? signal.summary.slice(0, 500) : '', signal.deadlineAt ? t(signal.deadlineKind === 'observation' ? '观察窗口：{time}' : '公告窗口：{time}', {time:resetForecastTime(signal.deadlineAt)}) : '', t('本地滑动窗口推算 · 仅供参考')].filter(Boolean).join('\n') : '';
-  $('reset-announcement').hidden = !signal;
-  $('resetForecast-view').classList.toggle('forecast-announcement', !!signal);
-  updateResetForecastDeadline(data);
-  $('reset-last-confirmed').textContent = t('上次重置：{time}', {time:resetForecastTime(data.lastResetAt)});
-  $('reset-confidence').textContent = t('置信度：{level}', {level:t(({low:'低',medium:'中',high:'高'})[data.confidence] || '未知')});
-  const time = resetForecastTime(data.updatedAt || data.fetchedAt);
-  $('reset-forecast-status').textContent = resetForecastPending ? t('正在刷新…') : t(({live:'{time} 更新',demo:'演示窗口 · {time}',stale:'缓存 {time} · 请核实',offline:'离线 · 点击重试',disabled:'预测暂不可用',connecting:'正在读取窗口状态…'})[data.status] || '离线 · 点击重试', {time});
-  $('reset-forecast-status').title = [data.updatedAt ? t('来源更新：{time}', {time:resetForecastTime(data.updatedAt)}) : '', data.fetchedAt ? t('本机获取：{time}', {time:resetForecastTime(data.fetchedAt)}) : ''].filter(Boolean).join('\n');
-  $('resetForecast-view').classList.toggle('forecast-stale', !live);
-  $('resetForecast-view').setAttribute('aria-busy', String(resetForecastPending));
-  if (mode === 'resetForecast') $('bubble').title = t('本地滑动窗口推算 · 仅供参考') + '\n' + t('点击气泡刷新窗口状态；使用左右箭头翻页');
-}
-async function refreshResetForecast() {
-  if (resetForecastPending || typeof window.maid.refreshResetForecast !== 'function') return;
-  resetForecastPending = true; renderResetForecast();
-  const generation = resetForecastGeneration;
-  try {
-    const result = await window.maid.refreshResetForecast();
-    // A state broadcast is authoritative over an older IPC response.
-    if (generation === resetForecastGeneration && current) {
-      current = {...current, resetForecast:result};
-    }
-  } catch {
-    if (generation === resetForecastGeneration && current) current = {...current, resetForecast:{...current.resetForecast,status:current.resetForecast?.fetchedAt ? 'stale' : 'offline'}};
-  } finally { resetForecastPending = false; renderResetForecast(); reveal(); }
-}
 function visibleBubblePages(settings = current?.settings || {}) {
   const order = [...new Set([...(Array.isArray(settings.bubblePageOrder) ? settings.bubblePageOrder : []),...modes])].filter(id => modes.includes(id));
   const visible = order.filter(id => (id !== 'chat' || settings.chatPageEnabled === true) && !settings.bubbleHiddenPages?.includes(id));
-  return visible.length ? visible : ['quota'];
+  return visible.length ? visible : ['weather'];
 }
 function defaultBubblePage(settings = current?.settings || {}) {
   const visible = visibleBubblePages(settings), selected = settings.defaultBubblePage || settings.mode;
   return visible.includes(selected) ? selected : visible[0];
 }
 function bubblePageName(id) {
-  return t(({quota:'额度',conversation:'对话状态',accounts:'账号管理',today:'今日',week:'本周',lastTurn:'用量',phrase:'女仆',resetForecast:'窗口周期',chat:'桌宠聊天'})[id] || '内容');
+  return t(({weather:'时间与天气',conversation:'对话状态',today:'今日',week:'本周',lastTurn:'用量',phrase:'女仆',chat:'桌宠聊天'})[id] || '内容');
 }
 function updatePageNavigation() {
   const visible = visibleBubblePages(), index = visible.indexOf(mode), disabled = visible.length < 2;
@@ -230,6 +245,7 @@ function setMode(value, persist = true) {
   $('bubble-label').textContent = bubblePageName(mode);
   $('bubble').setAttribute('aria-label', t('Antigravity {page}气泡', {page:$('bubble-label').textContent}));
   updatePageNavigation();
+  if (mode === 'weather') renderClock();
   if (mode === 'phrase') nextPhrase();
   if (conversationVisible) {
     renderConversation(null);
@@ -249,15 +265,6 @@ function setMode(value, persist = true) {
   // Reading is an explicit page-entry action. Restoring a default page or
   // applying an ordinary state update must never start a background query.
   if (conversationVisible && persist) void inspectConversation();
-  if (mode === 'accounts') {
-    $('bubble').title = t('本机 Antigravity 窗口记录 · 点击刷新，使用左右箭头翻页');
-    updateAccountTimers();
-    if (persist) void refreshAccounts();
-  }
-  if (mode === 'resetForecast') {
-    renderResetForecast();
-    if (persist) void refreshResetForecast();
-  }
   if (mode === 'chat') { $('bubble').title = t('桌宠聊天'); if (persist) void miniChat?.refresh(); }
 }
 function renderConversation(result, loading = false) {
@@ -361,260 +368,18 @@ async function inspectConversation(selectedId) {
     }
   }
 }
-function accountElement(tag, className, text) {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text !== undefined) { element.textContent = t(text); element.dataset.i18n = text; }
-  return element;
-}
-function accountDisplayLabel(account, automatic = false) {
-  const supplied = automatic ? account.autoLabel : account.label;
-  const text = typeof supplied === 'string' ? supplied.trim() : '';
-  if (!automatic && (account.userEdited === true || account.labelSource === 'manual') && text) return text;
-  const nickname = typeof account.profileNickname === 'string' ? account.profileNickname.trim() : '';
-  const workspace = typeof account.workspaceName === 'string' ? account.workspaceName.trim() : '';
-  const scope = ['个人','工作空间'].includes(account.scopeLabel) ? account.scopeLabel : '';
-  if (locale() === 'en') {
-    const ordinal = /^昵称未读取 (\d+)/.exec(text)?.[1];
-    const automaticName = nickname || (ordinal ? t('昵称未读取 {number}', {number:ordinal}) : t('昵称未读取'));
-    return [automaticName, workspace || t(scope)].filter(Boolean).join(' · ');
-  }
-  if (nickname) return text === nickname || text.startsWith(nickname + ' · ') ? text : [nickname, workspace || scope].filter(Boolean).join(' · ');
-  if (text.startsWith('昵称未读取') && (account.labelSource === 'fallback' || automatic)) return text;
-  return ['昵称未读取', workspace || scope].filter(Boolean).join(' · ');
-}
-function accountFeedback(message) {
-  clearTimeout(accountFeedbackTimer);
-  accountFeedbackSource = message;
-  $('accounts-feedback').textContent = t(message);
-  accountFeedbackTimer = setTimeout(() => { accountFeedbackSource = '本机 5 小时滑动窗口记录'; $('accounts-feedback').textContent = t(accountFeedbackSource); }, 6000);
-}
-function closeAccountEditor(entry) {
-  entry.editor.hidden = true; entry.confirm.hidden = true; entry.actions.hidden = false;
-}
-async function accountAction(entry, action) {
-  if (entry.busy) return false;
-  entry.busy = true;
-  for (const button of entry.card.querySelectorAll('button')) button.disabled = true;
-  const request = ++accountRequest;
-  try {
-    const result = await action();
-    if (request === accountRequest) renderAccounts(result?.accountManagement || result);
-    return true;
-  } catch {
-    accountFeedback('操作未完成，请重试。');
-    return false;
-  } finally {
-    entry.busy = false;
-    for (const button of entry.card.querySelectorAll('button')) button.disabled = false;
-  }
-}
-function createAccountCard(account) {
-  const card = accountElement('article', 'account-card'); card.dataset.accountId = account.id;
-  const heading = accountElement('div', 'account-heading');
-  const name = accountElement('strong', 'account-name');
-  const badge = accountElement('span', 'account-badge');
-  const actions = accountElement('span', 'account-actions');
-  const rename = accountElement('button', 'account-icon-button'), remove = accountElement('button', 'account-icon-button');
-  for (const [button, label, icon] of [[rename, '改名', 'pencil-edit'], [remove, '移除', 'delete']]) {
-    button.dataset.i18nTitle = button.dataset.i18nAriaLabel = label;
-    button.title = t(label); button.setAttribute('aria-label', t(label));
-    const glyph = accountElement('span', 'account-action-icon account-icon-' + icon); glyph.setAttribute('aria-hidden', 'true'); button.append(glyph);
-  }
-  rename.type = remove.type = 'button'; actions.append(rename, remove); heading.append(name, badge, actions);
-  const plan = accountElement('div', 'account-plan');
-  const track = accountElement('div', 'account-track'), cycle = accountElement('span', 'account-cycle');
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 36 36'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false');
-  const circles = ['account-ring-track', 'account-ring-value'].map(className => {
-    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    for (const [key, value] of Object.entries({class:className, cx:'18', cy:'18', r:'15', pathLength:'100'})) circle.setAttribute(key, value);
-    svg.append(circle); return circle;
-  });
-  const bar = circles[1]; cycle.setAttribute('aria-hidden', 'true');
-  track.setAttribute('role', 'progressbar'); track.setAttribute('aria-valuemin', '0'); track.setAttribute('aria-valuemax', '100'); track.append(svg, cycle);
-  const countdown = accountElement('div', 'account-countdown');
-  const reset = accountElement('div', 'account-detail'), remaining = accountElement('div', 'account-detail');
-  const editor = accountElement('form', 'account-editor'); editor.hidden = true;
-  const input = accountElement('input'); input.type = 'text'; input.maxLength = 64; input.dataset.i18nAriaLabel = '本机账号别名'; input.dataset.i18nTitle = '本机别名最多 32 字；清空后保存可恢复自动名称。'; input.setAttribute('aria-label', t('本机账号别名')); input.title = t('本机别名最多 32 字；清空后保存可恢复自动名称。');
-  const save = accountElement('button', '', '保存'), cancel = accountElement('button', '', '取消'); save.type = 'submit'; cancel.type = 'button';
-  editor.append(input, save, cancel, accountElement('small', 'account-editor-hint', '清空后保存，恢复自动名称'));
-  const confirm = accountElement('div', 'account-confirm'); confirm.hidden = true;
-  const confirmRemove = accountElement('button', '', '确认移除'), cancelRemove = accountElement('button', '', '取消');
-  confirmRemove.type = cancelRemove.type = 'button';
-  confirm.append(accountElement('span', '', '下次登录会再次记录'), confirmRemove, cancelRemove);
-  const summary = accountElement('div', 'account-summary'), metadata = accountElement('div', 'account-metadata');
-  metadata.append(plan, remaining); summary.append(heading, countdown, metadata); reset.hidden = true;
-  card.append(track, summary, editor, confirm, reset);
-  const entry = {card, name, badge, plan, actions, track, bar, cycle, countdown, reset, remaining, editor, input, confirm, account, busy: false};
-  rename.addEventListener('click', () => {
-    closeAccountEditor(entry); actions.hidden = true; editor.hidden = false;
-    input.value = entry.account.userEdited === true || entry.account.labelSource === 'manual' ? entry.account.label : '';
-    input.placeholder = accountDisplayLabel(entry.account, true);
-    input.focus(); input.select(); clearTimeout(hideTimer);
-  });
-  cancel.addEventListener('click', () => { closeAccountEditor(entry); rename.focus(); reveal(); });
-  editor.addEventListener('submit', async event => {
-    event.preventDefault();
-    const label = input.value.trim();
-    if (await accountAction(entry, () => window.maid.renameAccount(entry.account.id, label))) {
-      closeAccountEditor(entry); rename.focus(); accountFeedback(label ? '本机账号别名已保存。' : '已恢复自动名称。'); reveal();
-    }
-  });
-  input.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !entry.busy) { closeAccountEditor(entry); rename.focus(); reveal(); }
-  });
-  remove.addEventListener('click', () => {
-    closeAccountEditor(entry); actions.hidden = true; confirm.hidden = false; cancelRemove.focus(); clearTimeout(hideTimer);
-  });
-  cancelRemove.addEventListener('click', () => { closeAccountEditor(entry); remove.focus(); reveal(); });
-  confirmRemove.addEventListener('click', async () => {
-    if (await accountAction(entry, () => window.maid.removeAccount(entry.account.id))) {
-      accountFeedback('已移除本机记录，下次登录会再次记录。'); $('account-list').focus(); reveal();
-    }
-  });
-  return entry;
-}
-function renderAccounts(value) {
-  if (!Array.isArray(value?.accounts)) return;
-  const focused = document.activeElement;
-  const editing = focused && $('account-list').contains(focused) ? { element:focused, start:focused.selectionStart, end:focused.selectionEnd, direction:focused.selectionDirection } : null;
-  ++accountRequest;
-  const now = Date.now() / 1000;
-  const resetDelay = account => Number.isFinite(account.resetsAt) && account.resetsAt > 0 ? Math.max(0, account.resetsAt - now) : Infinity;
-  const accounts = value.accounts.filter(account => typeof account?.id === 'string' && account.id).slice(0, 100)
-    .sort((left, right) => { const a = resetDelay(left), b = resetDelay(right); return a === b ? 0 : a < b ? -1 : 1; });
-  const ids = new Set(accounts.map(account => account.id));
-  for (const [id, entry] of accountCards) {
-    if (!ids.has(id)) { entry.card.remove(); accountCards.delete(id); }
-  }
-  for (const [index, account] of accounts.entries()) {
-    let entry = accountCards.get(account.id);
-    if (!entry) { entry = createAccountCard(account); accountCards.set(account.id, entry); }
-    entry.account = account;
-    // Updating the automatic hint must never replace an in-progress user edit.
-    entry.input.placeholder = accountDisplayLabel(account, true);
-    entry.name.textContent = accountDisplayLabel(account);
-    entry.badge.textContent = t(account.current ? '当前' : '历史');
-    const planLabel = t(account.planLabel || ({free:'Free',go:'Go',plus:'Plus',pro:'Pro',team:'Team',business:'Business',enterprise:'Enterprise',edu:'Education',education:'Education'})[account.planType] || '未知套餐');
-    const scopeLabel = t(account.scopeLabel || '未知范围');
-    const displayName = typeof account.displayName === 'string' ? account.displayName.trim() : '';
-    const profileNickname = typeof account.profileNickname === 'string' ? account.profileNickname.trim() : '';
-    const email = typeof account.email === 'string' ? account.email.trim() : '';
-    const workspaceName = typeof account.workspaceName === 'string' ? account.workspaceName.trim() : '';
-    entry.plan.textContent = `${planLabel} · ${scopeLabel}${workspaceName ? ` · ${workspaceName}` : ''}`;
-    const workspaceDetail = workspaceName ? t('工作空间名称：{name}', {name:workspaceName}) : account.scopeLabel === '工作空间' ? t('工作空间名称：未读取') : '';
-    entry.name.title = [entry.name.textContent, t('资料昵称：{name}', {name:profileNickname || t('未读取')}), displayName ? t('账户资料名称：{name}', {name:displayName}) : '', email ? t('邮箱：{email}', {email}) : '', `${planLabel} · ${scopeLabel}`, workspaceDetail].filter(Boolean).join('\n');
-    entry.plan.title = entry.name.title;
-    entry.card.classList.toggle('current-account', account.current === true);
-    entry.track.setAttribute('aria-label', t('{name}五小时周期进度', {name:entry.name.textContent}));
-    const node = $('account-list').children[index];
-    if (node !== entry.card) $('account-list').insertBefore(entry.card, node || null);
-  }
-  // insertBefore preserves the editor node and value, but moving its parent can
-  // drop browser focus. Restore only a still-present account's active control.
-  if (editing?.element.isConnected && document.activeElement !== editing.element) {
-    editing.element.focus({preventScroll:true});
-    if (typeof editing.start === 'number') editing.element.setSelectionRange(editing.start, editing.end, editing.direction);
-  }
-  $('accounts-empty').hidden = accounts.length > 0;
-  $('accounts-empty').textContent = t(value.storageError ? '本机账号记录暂不可用，原文件已保留。' : '使用 Antigravity 并读取本地记录后，自动显示在这里。');
-  $('account-list').hidden = !accounts.length;
-  updateAccountTimers();
-}
-function updateAccountTimers() {
-  const now = Date.now() / 1000;
-  for (const entry of accountCards.values()) {
-    const account = entry.account, known = Number.isFinite(account.resetsAt) && account.resetsAt > 0;
-    const seconds = known ? Math.max(0, Math.ceil(account.resetsAt - now)) : null;
-    const progress = known ? Math.max(0, Math.min(100, (now - (account.resetsAt - 18000)) / 180)) : 0;
-    entry.bar.style.strokeDashoffset = String(100 - progress);
-    entry.bar.style.opacity = progress > 0 ? '1' : '0';
-    entry.cycle.textContent = known ? '5h' : '?';
-    entry.track.classList.toggle('account-cycle-unknown', !known);
-    entry.track.classList.toggle('account-cycle-pending', known && seconds === 0);
-    if (known) entry.track.setAttribute('aria-valuenow', String(Math.round(progress))); else entry.track.removeAttribute('aria-valuenow');
-    entry.track.setAttribute('aria-valuetext', known ? t('五小时周期已过 {percent}%', {percent:Math.round(progress)}) : t('重置时间未知'));
-    entry.countdown.textContent = !known ? t('五小时重置时间未知') : seconds === 0 ? t('预计已重置，待登录确认')
-      : t('距重置 {time}', {time:`${Math.floor(seconds / 3600).toString().padStart(2, '0')}:${Math.floor(seconds % 3600 / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`});
-    entry.reset.textContent = known ? t('预计 {time} 重置', {time:new Date(account.resetsAt * 1000).toLocaleString(locale(), {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}) : t('读取此账号额度后才能推算');
-    const remaining = Number.isFinite(account.remainingPercent) && !(known && seconds === 0) ? `${Number(account.remainingPercent.toFixed(1))}%` : '--';
-    const weeklyExpired = Number.isFinite(account.weeklyResetsAt) && account.weeklyResetsAt > 0 && account.weeklyResetsAt <= now;
-    const weekly = Number.isFinite(account.weeklyRemainingPercent) && !weeklyExpired ? `${Number(account.weeklyRemainingPercent.toFixed(1))}%` : '--';
-    entry.remaining.textContent = t('5h {primary} · 周 {weekly}', {primary:remaining, weekly});
-    const quotaLabel = t('五小时额度剩余 {primary}；周额度剩余 {weekly}', {primary:remaining, weekly});
-    entry.remaining.setAttribute('aria-label', quotaLabel);
-    entry.remaining.title = [quotaLabel, Number.isFinite(account.observedAt) ? t('5h 最近观察：{time}', {time:new Date(account.observedAt * 1000).toLocaleString(locale())}) : t('尚无额度观察记录'), Number.isFinite(account.weeklyObservedAt) ? t('周额度最近观察：{time}', {time:new Date(account.weeklyObservedAt * 1000).toLocaleString(locale())}) : t('尚无周额度观察记录')].join('\n');
-    entry.countdown.title = [entry.reset.textContent, entry.remaining.title].join('\n');
-    entry.track.title = [entry.track.getAttribute('aria-valuetext'), entry.countdown.textContent, entry.reset.textContent].join('\n');
-  }
-}
-async function refreshAccounts() {
-  const request = ++accountRequest;
-  try {
-    const result = await window.maid.listAccounts();
-    if (request === accountRequest) renderAccounts(result?.accountManagement || result);
-  } catch { if (request === accountRequest) accountFeedback('本机账号记录读取失败，请刷新重试。'); }
-}
-// The ledger has at most 100 accounts. Keep one pending message per account,
-// with a separate ordinary-notice slot so status/error feedback stays immediate.
-const accountResetNoticeQueue = [];
-let activeAccountResetNotice = null, ordinaryNoticeActive = false;
-let noticeGeneration = 0, noticeSurfaceVisible = true, noticeDragDepth = 0;
-function dismissActiveAccountResetNotice() {
-  if (!activeAccountResetNotice) return;
-  activeAccountResetNotice = null;
+function dismissNotices() {
   clearTimeout(noticeTimer); noticeTimer = null; noticeGeneration++;
   $('notice').hidden = true;
-  for (const id of ['character', 'bubble-motion']) $(id).classList.remove('account-alarm-bounce');
 }
-function cancelAccountResetNotices() {
-  accountResetNoticeQueue.length = 0; dismissActiveAccountResetNotice();
-}
-function dismissNotices() {
-  cancelAccountResetNotices();
-  clearTimeout(noticeTimer); noticeTimer = null; noticeGeneration++;
-  ordinaryNoticeActive = false; $('notice').hidden = true;
-}
-function showNotice(message, completed) {
+function showNotice(message) {
   clearTimeout(noticeTimer);
   const generation = ++noticeGeneration;
   $('notice').textContent = t(message); $('notice').hidden = false;
   noticeTimer = setTimeout(() => {
     if (generation !== noticeGeneration) return;
-    noticeTimer = null; $('notice').hidden = true; completed();
+    noticeTimer = null; $('notice').hidden = true;
   }, 5000);
-}
-function drainAccountResetNotices() {
-  if (current?.settings.accountResetAlerts === false || document.hidden || !noticeSurfaceVisible) { cancelAccountResetNotices(); return; }
-  if (activeAccountResetNotice || ordinaryNoticeActive || interactionHeld || noticeDragDepth > 0 || current?.visualPose?.moving === true) return;
-  const item = accountResetNoticeQueue.shift();
-  if (!item) return;
-  activeAccountResetNotice = item;
-  showNotice(t('{name}的五小时窗口预计已刷新，可以继续开工啦。', {name:item.name}), () => {
-    activeAccountResetNotice = null; drainAccountResetNotices();
-  });
-  // A normal notice may interrupt and requeue this text. Its alarm belongs to
-  // the original event and must not sound or bounce a second time on resumption.
-  if (!item.announced) { item.announced = true; accountAlarmBounce(); }
-  updateAccountTimers();
-}
-function handleAccountReset(value) {
-  if (!value || typeof value.id !== 'string') return;
-  const key = `${value.id}:${Number.isFinite(value.resetsAt) ? value.resetsAt : Math.floor(Date.now() / 60000)}`;
-  if (accountResetEvents.has(key)) return;
-  accountResetEvents.set(key, true);
-  if (accountResetEvents.size > 200) accountResetEvents.delete(accountResetEvents.keys().next().value);
-  // Hidden/muted events remain consumed, including after the window is shown
-  // again or reminders are re-enabled. Only visible, enabled events are queued.
-  if (current?.settings.accountResetAlerts === false || document.hidden || !noticeSurfaceVisible) return;
-  const name = Array.from(typeof value.label === 'string' && value.label.trim() ? value.label.trim() : t('账号'));
-  const shortName = name.length > 48 ? name.slice(0, 47).join('') + '…' : name.join('');
-  const pending = accountResetNoticeQueue.find(item => item.id === value.id);
-  if (pending) pending.name = shortName;
-  else if (activeAccountResetNotice?.id === value.id) activeAccountResetNotice.name = shortName;
-  else if (accountResetNoticeQueue.length + Number(!!activeAccountResetNotice) < 100) accountResetNoticeQueue.push({id:value.id, name:shortName, announced:false});
-  drainAccountResetNotices();
 }
 function reveal() {
   clearTimeout(hideTimer);
@@ -630,11 +395,7 @@ function setBubbleVisible(visible) {
   document.querySelectorAll('.thought-dot').forEach(el => el.classList.toggle('hidden-dots', !visible));
 }
 function notice(message) {
-  if (activeAccountResetNotice) {
-    accountResetNoticeQueue.unshift(activeAccountResetNotice); activeAccountResetNotice = null;
-  }
-  ordinaryNoticeActive = true;
-  showNotice(message, () => { ordinaryNoticeActive = false; drainAccountResetNotices(); });
+  showNotice(message);
 }
 let audio;
 let interactionHeld = false, interactionPressedAt = 0, interactionWasMoving = false;
@@ -668,35 +429,8 @@ function releaseInteraction(withSound = true) {
   }
   for (const element of elements) element.classList.remove('interaction-pressed');
   if (withSound) interactionSound.release();
-  // Release/cancel callers may still clear their pressed pose in this turn.
-  // Let those complete before a queued alarm starts its independent animation.
-  queueMicrotask(drainAccountResetNotices);
-}
-function startBounce(className) {
-  clearBounce();
-  if (current?.visualPose?.moving !== true) {
-    void $('character').offsetWidth;
-    $('character').classList.add(className); $('bubble-motion').classList.add(className);
-  }
-  reveal();
 }
 function bounce(withSound = true) { if (interactionHeld) { reveal(); return; } pressInteraction(withSound); releaseInteraction(withSound); }
-function accountAlarmBounce() { startBounce('account-alarm-bounce'); playBounceSound(); }
-function playBounceSound() {
-  if (current?.settings.sound) {
-    try {
-      audio ||= new AudioContext(); audio.resume();
-      const oscillator = audio.createOscillator(), gain = audio.createGain(), now = audio.currentTime;
-      oscillator.connect(gain); gain.connect(audio.destination);
-      oscillator.frequency.setValueAtTime(730,now);
-      oscillator.frequency.exponentialRampToValueAtTime(1050,now+.1);
-      gain.gain.setValueAtTime(.001,now);
-      gain.gain.exponentialRampToValueAtTime(.18,now+.012);
-      gain.gain.exponentialRampToValueAtTime(.001,now+.20);
-      oscillator.start(); oscillator.stop(now+.22);
-    } catch {}
-  }
-}
 function render(value) {
   const initial = !current;
   const revision = Number.isSafeInteger(value.settingsRevision) ? value.settingsRevision : null;
@@ -713,18 +447,8 @@ function render(value) {
     i18n?.setLocale(value.settings.language);
     tokenCompact = new Intl.NumberFormat(locale(), { notation:'compact', minimumSignificantDigits:5, maximumSignificantDigits:5 });
     tokenInteger = new Intl.NumberFormat(locale(), { maximumFractionDigits:0 });
-    $('accounts-feedback').textContent = t(accountFeedbackSource);
-    if (!Array.isArray(value.accountManagement?.accounts)) $('accounts-empty').textContent = t('使用 Antigravity 并读取本地记录后，自动显示在这里。');
   }
   current = value;
-  if (value.settings.accountResetAlerts === false) cancelAccountResetNotices();
-  else if (Array.isArray(value.accountManagement?.accounts)) {
-    const registered = new Set(value.accountManagement.accounts.map(account => account.id));
-    if (activeAccountResetNotice && !registered.has(activeAccountResetNotice.id)) dismissActiveAccountResetNotice();
-    for (let index = accountResetNoticeQueue.length - 1; index >= 0; index--) {
-      if (!registered.has(accountResetNoticeQueue[index].id)) accountResetNoticeQueue.splice(index, 1);
-    }
-  }
   if (soundChanged) interactionSound.stop();
   if (!value.settings.sound) interactionSound.stop();
   else if (soundChanged) interactionSound.prepare();
@@ -747,7 +471,6 @@ function render(value) {
       renderConversation(lastConversationResult, lastConversationLoading);
       $('bubble').title = t('点击气泡刷新对话状态；使用左右箭头翻页');
     }
-    if (mode === 'accounts') $('bubble').title = t('本机 Antigravity 窗口记录 · 点击刷新，使用左右箭头翻页');
   }
   updatePageNavigation();
   if ($('maid-image').src !== value.characterUrl) $('maid-image').src = value.characterUrl;
@@ -757,34 +480,24 @@ function render(value) {
   $('widget').classList.toggle('is-corner-peeking', value.cornerDock?.peeking === true);
   applyVisualPose(value);
   $('demo-label').hidden = !value.demo;
-  const data = value.snapshot, bucket = selectedBucket(), p = bucket?.primary, s = bucket?.secondary;
-  roll(p?.remainingPercent);
-  $('primary-bar').style.width = (Number.isFinite(p?.remainingPercent) ? p.remainingPercent : 0)+'%';
-  const basePrimaryLabel = windowName(p?.windowDurationMins);
-  $('primary-label').textContent = bucket?.exact
-    ? t(bucket.liveTracked ? '{label} · 实时追踪' : '{label} · 官方实时', { label: basePrimaryLabel })
-    : bucket?.calibrated
-      ? t('{label}（已校准）', { label: basePrimaryLabel })
-      : bucket?.estimated
-        ? t('{label}（估算）', { label: basePrimaryLabel })
-        : basePrimaryLabel;
-  $('secondary').textContent = s ? `${windowName(s.windowDurationMins)} ${s.remainingPercent ?? '--'}%` : t('无第二窗口');
-  $('bubble').classList.toggle('warning', Number.isFinite(p?.remainingPercent) && p.remainingPercent < 20);
-  const disconnected = !p || !!data.stale || !['live','demo','partial'].includes(data.status);
-  $('bubble').classList.toggle('disconnected', disconnected);
-  document.querySelector('.headline').classList.toggle('quota-shimmer', Number.isFinite(p?.remainingPercent) && !disconnected);
-  $('connection').className = 'connection ' + (['live','demo'].includes(data.status) ? 'live' : 'offline');
-  const time = data.updatedAt ? new Date(data.updatedAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}) : '';
-  const officialTime = data.officialSyncedAt ? new Date(data.officialSyncedAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}) : '';
-  const baseStatus = value.demo ? t('演示数据 · 不代表真实账户') : data.stale ? t('连接异常 · 显示 {time} 的上次额度', {time}) : t(data.error || (data.status === 'connecting' ? '正在读取本机 Antigravity…' : t('每 {seconds} 秒自动刷新 · {time} 更新', {seconds:value.settings.refreshSeconds, time})));
-  const statusText = officialTime && !value.demo && !data.error
-    ? `${baseStatus}\n${t('官方基准同步于 {time} · 新对话消耗实时追踪中', { time: officialTime })}`
-    : baseStatus;
+  const data = value.snapshot || {};
+  const weather = value.weather || {};
+  renderClock();
+  renderWeather(weather);
+  const weatherLive = ['live','demo'].includes(weather.status);
+  const logLive = ['live','demo'].includes(data.status);
+  $('connection').className = 'connection ' + (weatherLive || logLive ? 'live' : 'offline');
+  const time = weather.updatedAt ? new Date(weather.updatedAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}) : '';
+  const statusText = value.demo
+    ? t('演示数据 · 预览星喵与天气样式')
+    : weather.error
+      ? t(weather.error)
+      : weatherLive && time
+        ? t('天气更新于 {time} · 点击气泡刷新', { time })
+        : t('正在获取天气与本地状态…');
   $('connection').title = statusText;
-  $('connection').setAttribute('aria-label',statusText);
-  if (!conversationVisible && !['accounts','resetForecast','chat'].includes(mode)) $('bubble').title = statusText + '\n' + t('点击刷新，按住拖动；使用左右箭头切换内容');
-  renderAccounts(value.accountManagement);
-  renderResetForecast(value.resetForecast);
+  $('connection').setAttribute('aria-label', statusText);
+  if (!conversationVisible && mode !== 'chat') $('bubble').title = statusText + '\n' + t('点击刷新，按住拖动；使用左右箭头切换内容');
   renderTokens('today-tokens', data.today?.tokens);
   $('today-detail').textContent = t(data.today ? data.today.complete === false ? '本机部分记录 · 汇总各端日志' : '本机日志 · 汇总各端记录' : '暂未取得用量数据');
   renderTokens('week-tokens', data.weekly?.tokens);
@@ -797,21 +510,13 @@ function render(value) {
   if (data.accountChanged) initializedTurn = false;
   if (initializedTurn && data.lastTurn?.timestamp && data.lastTurn.timestamp !== lastTurnTimestamp) { notice(t('最近一轮消耗 {tokens} tokens', {tokens:compact(data.lastTurn.tokens)})); bounce(); }
   if (data.status !== 'connecting') { lastTurnTimestamp = data.lastTurn?.timestamp || null; initializedTurn = true; }
-  countdown(); if (bubbleChanged || characterChanged) reveal();
-  drainAccountResetNotices();
+  if (bubbleChanged || characterChanged) reveal();
 }
-async function doRefresh() { $('refresh').animate([{rotate:'0deg'},{rotate:'360deg'}], {duration:650}); if (mode === 'resetForecast') { await refreshResetForecast(); return; } await window.maid.refresh(); if (current?.snapshot.error) notice(current.snapshot.error); else reveal(); }
+async function doRefresh() { $('refresh').animate([{rotate:'0deg'},{rotate:'360deg'}], {duration:650}); await window.maid.refresh(); if (current?.weather?.error && mode === 'weather') notice(current.weather.error); else reveal(); }
 $('refresh').addEventListener('click', doRefresh);
-$('reset-source').addEventListener('click', event => { event.stopPropagation(); void window.maid.openResetSource().catch(() => notice('来源页面暂未打开，请重试')); });
-$('reset-source').addEventListener('focus', () => clearTimeout(hideTimer));
-$('reset-source').addEventListener('blur', reveal);
 $('conversation-select').addEventListener('change', () => inspectConversation($('conversation-select').value === '@auto' ? null : $('conversation-select').value));
 $('conversation-select').addEventListener('focus', () => clearTimeout(hideTimer));
 $('conversation-select').addEventListener('blur', reveal);
-$('account-list').addEventListener('focusin', () => clearTimeout(hideTimer));
-$('account-list').addEventListener('focusout', event => { if (!$('account-list').contains(event.relatedTarget)) reveal(); });
-$('account-list').addEventListener('pointerenter', () => clearTimeout(hideTimer));
-$('account-list').addEventListener('pointerleave', () => { if (!$('account-list').contains(document.activeElement)) reveal(); });
 for (const [id, direction] of [['previous-page', -1], ['next-page', 1]]) {
   $(id).addEventListener('click', event => { event.stopPropagation(); navigateBubblePage(direction); });
 }
@@ -837,19 +542,15 @@ document.addEventListener('keyup', e => { if (interactionKey !== null && e.key.t
 window.addEventListener('blur', () => { interactionKey = null; releaseInteraction(); clearBounceMotion(); dismissCharacterFocus(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { dismissNotices(); interactionKey = null; clearBounce(); dismissCharacterFocus(); } });
 window.addEventListener('beforeunload', dismissNotices);
-$('character').addEventListener('animationend', event => {
-  if (event.target !== $('character') || event.animationName !== 'accountAlarmCharacter') return;
-  clearBounce();
-});
 $('character').addEventListener('transitionend', event => {
   if (event.target === $('character') && event.propertyName === 'transform' && !interactionHeld) $('widget').classList.remove('drag-interaction');
 });
 for (const target of [$('character'), $('bubble')]) {
   let start, moved = false;
-  target.addEventListener('pointerdown', e => { if(e.button !== 0 || start || e.target.closest('button,select,option,input,form,.account-list')) return; start = {x:e.screenX,y:e.screenY,pointerId:e.pointerId,interaction:target.id === 'character' && pressInteraction()}; noticeDragDepth++; moved = false; target.setPointerCapture(e.pointerId); window.maid.drag('start'); });
+  target.addEventListener('pointerdown', e => { if(e.button !== 0 || start || e.target.closest('button,select,option,input,form')) return; start = {x:e.screenX,y:e.screenY,pointerId:e.pointerId,interaction:target.id === 'character' && pressInteraction()}; moved = false; target.setPointerCapture(e.pointerId); window.maid.drag('start'); });
   target.addEventListener('pointermove', e => { if(!start || start.pointerId !== e.pointerId) return; if(e.buttons === 0) { cancel(e); return; } if(Math.hypot(e.screenX-start.x,e.screenY-start.y)>4) { if(!moved) { if(start.interaction && interactionHeld) { $('widget').classList.add('drag-interaction'); for(const id of ['character','bubble-motion']) $(id).classList.add('interaction-pressed'); } clearBounceMotion(true); } moved=true; } if(moved) window.maid.drag('move'); });
-  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; noticeDragDepth=Math.max(0,noticeDragDepth-1); if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else void doRefresh(); } else if(mode==='phrase') nextPhrase(); } drainAccountResetNotices(); };
-  const cancel = e => { if(start && start.pointerId === e.pointerId) { const active=start; window.maid.drag('end'); start=null; noticeDragDepth=Math.max(0,noticeDragDepth-1); if(active.interaction) releaseInteraction(); clearBounceMotion(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); drainAccountResetNotices(); } };
+  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else void doRefresh(); } else if(mode==='phrase') nextPhrase(); } };
+  const cancel = e => { if(start && start.pointerId === e.pointerId) { const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); clearBounceMotion(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); } };
   target.addEventListener('pointerup', finish);
   target.addEventListener('pointercancel', cancel);
   target.addEventListener('lostpointercapture', cancel);
@@ -892,8 +593,9 @@ document.addEventListener('pointermove', e => {
 });
 document.documentElement.addEventListener('pointerleave', () => { if (!interactionHeld) dismissCharacterFocus(); updateToolbarPointer(false); window.maid.pointerRegion(false); });
 $('character').addEventListener('pointerenter', reveal);
-const initialState = window.MaidPresence.connect(window.maid, visible => { noticeSurfaceVisible = visible; if (!visible) { dismissNotices(); interactionKey = null; clearBounce(); dismissCharacterFocus(); dismissToolbar(); } });
-window.maid.onState(render); window.maid.onBounce(bounce); window.maid.onAccountReset?.(handleAccountReset); initialState.then(render);
+const initialState = window.MaidPresence.connect(window.maid, visible => { if (!visible) { dismissNotices(); interactionKey = null; clearBounce(); dismissCharacterFocus(); dismissToolbar(); } });
+window.maid.onState(render); window.maid.onBounce(bounce); initialState.then(render);
 window.MaidInputFocus?.connect({ window, document, maid: window.maid });
 miniChat = window.MaidChatView?.mountMini({document,maid:window.maid,t,onFocus:()=>clearTimeout(hideTimer),onBlur:reveal});
-setInterval(() => { countdown(); if (mode === 'accounts') updateAccountTimers(); if (mode === 'resetForecast') updateResetForecastDeadline(); },1000);
+renderClock();
+setInterval(renderClock, 1000);

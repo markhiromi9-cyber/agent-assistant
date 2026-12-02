@@ -8,9 +8,9 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 
 ## Screenshots
 
-| Usage Window & Starcat Maid | Maid's Note Bubble | Settings & Character Library |
+| Live Clock & Weather + Starcat Maid | Maid's Note Bubble | Settings & Character Library |
 | --- | --- | --- |
-| [<img src="docs/screenshots/widget-quota.png" width="240" alt="Starcat Maid desktop widget showing 5h rolling window">](docs/screenshots/widget-quota.png) | [<img src="docs/screenshots/widget-phrase.png" width="240" alt="Starcat Maid custom phrase bubble">](docs/screenshots/widget-phrase.png) | [<img src="docs/screenshots/settings-appearance.png" width="260" alt="Settings window with Starcat Fragile character library">](docs/screenshots/settings-appearance.png) |
+| [<img src="docs/screenshots/widget-weather.png" width="240" alt="Starcat Maid desktop widget showing live clock and weather">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-phrase.png" width="240" alt="Starcat Maid custom phrase bubble">](docs/screenshots/widget-phrase.png) | [<img src="docs/screenshots/settings-appearance.png" width="260" alt="Settings window with Starcat Fragile character library">](docs/screenshots/settings-appearance.png) |
 
 ## Features
 
@@ -18,21 +18,24 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 - **Starcat Fragile Avatar + Custom Character Library**:
   - Built-in transparent **星喵-脆皮** (*Starcat · Fragile*) sprite with matching pastel lavender-berry bubble palette and multi-size app/tray icons.
   - Supports multi-file import of custom PNG/WebP/GIF/JPG characters with automatic pixel-color theme matching.
-- **Always-Accurate Hybrid Official Quota Sync (`agy statusLine` + Self-Learning Live Tracker)**:
-  - One-click **Official Live Quota Sync** in Settings (or `npm run install:statusline`) connects to the documented Antigravity CLI (`agy`) `statusLine` JSON hook (`~/.gemini/antigravity-cli/settings.json` with `stack_with_default: true`), streaming exact server-side Gemini & Claude/GPT (`3p`) 5-hour/weekly quotas and reset timers.
-  - **Self-Learning Continuity When `agy` Is Closed**: automatically calibrates your account's real 5h/weekly token capacity from official snapshots (`quota-history.json` + window telemetry), continuously tracks new Antigravity 2.0/IDE turns in real time after `agy` exits, and cleanly rolls over expired 5-hour/weekly reset windows.
-  - Incrementally reads local transcripts across `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-ide/brain`, and `~/.gemini/antigravity-cli/brain` (real `input_tokens + cache_read_tokens` context usage, today/week/last-turn totals, and turn-completion "duang!" alerts).
+- **Live Clock & Weather (Zero API Key)**:
+  - Real-time ticking clock (`HH:MM:SS`) with localized date and weekday right inside the default bubble.
+  - Live weather powered by **Open-Meteo** with automatic **MET Norway (`api.met.no`)** / **wttr.in** failover (completely free, no API key required): vector weather icons, current temperature (`°C` / `°F`), daily high/low range, humidity, feels-like temperature, and wind speed.
+  - Supports both automatic IP geolocation and manual city search (Chinese or English city names in **Settings → General → Clock & Weather**) with local offline caching.
+- **Local Antigravity Telemetry & Turn Alerts**:
+  - Incrementally reads local transcripts across `~/.gemini/antigravity/brain`, `~/.gemini/antigravity-ide/brain`, and `~/.gemini/antigravity-cli/brain` (today / weekly / latest-turn token totals and real `input_tokens + cache_read_tokens` context window usage).
+  - Plays a cheerful bounce + audio cue ("duang!") whenever a new turn completes.
 - **Conversation Inspector**:
   - Auto-detects the active conversation (via Antigravity hooks or latest transcript) or lets you manually pick from up to 30 recent local conversations.
-  - Displays project/workspace name, real context window usage (`input_tokens / context_window`), Git uncommitted file count, and recorded compaction count.
+  - Displays project/workspace name, real context window usage, Git uncommitted file count, and recorded compaction count.
 - **Window & Desktop Integration**:
   - Optional **Launch with Antigravity** (Windows background helper) and **Stay inside the Antigravity window** (follows Antigravity Desktop / IDE bounds and minimize/restore state).
 - **Native Antigravity Plugin (MCP + Lifecycle Hooks + Skill)**:
   - Ships in `plugins/antigravity-maid-widget/` with `plugin.json`, `mcp_config.json`, `hooks.json` (`SessionStart`, `PreInvocation`, `PostInvocation`, `Stop`), and `skills/antigravity-maid/SKILL.md`.
   - Loopback-only control server (`127.0.0.1` + per-session random Bearer token in `~/.antigravity-maid-widget/control.json`).
 - **Configurable Bubble Pages & Optional Companion Chat**:
-  - Reorder, hide, and star any bubble page as startup default via drag-and-drop (SortableJS) or keyboard.
-  - Includes the full 7-page Companion Chat & Memory manager (`chat-page.html`).
+  - Reorder, hide, and star any of the 6 core bubble pages (**Clock & Weather**, **Conversation**, **Today**, **This Week**, **Latest Turn**, **Maid's Note**) via drag-and-drop (SortableJS) or keyboard.
+  - Includes the optional Companion Chat & Memory manager (`chat-page.html`) supporting both `agy` CLI and Google AI Studio `GEMINI_API_KEY`.
 
 ## Quick Start
 
@@ -97,9 +100,10 @@ npm run build     # Package Windows x64 portable app into release/
 
 ## Privacy & Data Scope
 
-- All telemetry is read locally from `~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl` and `~/.antigravity-maid-widget/hook-state.json`.
+- Weather queries use free, keyless public weather endpoints (`open-meteo.com`, `api.met.no`, `wttr.in`) and optional IP geolocation (`ipwho.is` / `get.geojs.io`) only when no custom city is configured.
+- Local usage telemetry is read exclusively from `~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl` and `~/.antigravity-maid-widget/hook-state.json`.
 - Prompt text is never retained in usage totals; credentials and auth tokens are never read.
-- Settings, imported characters, and runtime control files live in `~/.antigravity-maid-widget` (override via `ANTIGRAVITY_MAID_HOME`).
+- Settings, weather cache, imported characters, and runtime control files live in `~/.antigravity-maid-widget` (override via `ANTIGRAVITY_MAID_HOME`).
 
 ## Acknowledgements & License
 

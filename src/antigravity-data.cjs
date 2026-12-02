@@ -16,8 +16,8 @@ const MAX_LINE = 4 * 1024 * 1024;
 const DEFAULT_TAIL_BYTES = Number.POSITIVE_INFINITY;
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const SEVEN_DAYS_SECS = 7 * 86400;
-const DEFAULT_FIVE_HOUR_BUDGET = 6_500_000;
-const DEFAULT_WEEKLY_BUDGET = 32_500_000;
+const DEFAULT_FIVE_HOUR_BUDGET = 9_700_000;
+const DEFAULT_WEEKLY_BUDGET = 41_000_000;
 const MIN_LEARNED_5H = 1_000_000;
 const MAX_LEARNED_5H = 250_000_000;
 const MIN_LEARNED_WEEKLY = 5_000_000;
@@ -640,6 +640,23 @@ function projectWindow(win, events, snapshotUpdatedAtMs, nowMs, budget, { isWeek
   };
 }
 
+function sanitizeOfficialWindow(win, nowMs) {
+  if (!win || !Number.isFinite(win.remainingPercent)) return { window: win, needsOfficialSync: false };
+  const nowSec = Math.floor(nowMs / 1000);
+  if (Number.isFinite(win.resetsAt) && nowSec >= win.resetsAt) {
+    // Unused 100% pools report reset_in_seconds=0 (resetsAt == updatedAt); keep them timerless like official UI
+    if (win.remainingPercent >= 100) {
+      return {
+        window: { ...win, remainingPercent: 100, usedPercent: 0, resetsAt: null },
+        needsOfficialSync: false,
+      };
+    }
+    // Used pool reached its reset timestamp; flag for immediate silent official refresh
+    return { window: win, needsOfficialSync: true };
+  }
+  return { window: win, needsOfficialSync: false };
+}
+
 function projectExternalBuckets(external, local, nowMs, settings = {}, history = []) {
   const snapshotUpdatedAtMs = Date.parse(external.updatedAt) || external.mtimeMs || nowMs;
   const cal = settings?.quotaCalibration && typeof settings.quotaCalibration === 'object' ? settings.quotaCalibration : null;
@@ -648,6 +665,7 @@ function projectExternalBuckets(external, local, nowMs, settings = {}, history =
     && cal.calibratedAt > snapshotUpdatedAtMs
   );
   let anyLiveTracked = false;
+  let needsOfficialSync = false;
   let primaryLearnedBudget = null;
 
   const buckets = external.buckets.map(bucket => {
@@ -697,33 +715,24 @@ function projectExternalBuckets(external, local, nowMs, settings = {}, history =
       };
     }
 
-    const primaryIsWeekly = Boolean(bucket.primary?.windowDurationMins && bucket.primary.windowDurationMins > 1440);
-    const pProj = projectWindow(
-      bucket.primary,
-      events,
-      snapshotUpdatedAtMs,
-      nowMs,
-      primaryIsWeekly ? budgets.weeklyBudget : budgets.fiveHourBudget,
-      { isWeekly: primaryIsWeekly },
-    );
-    const sProj = bucket.secondary
-      ? projectWindow(bucket.secondary, events, snapshotUpdatedAtMs, nowMs, budgets.weeklyBudget, { isWeekly: true })
-      : { window: null, liveTracked: false, rolledOver: false };
-    const bucketLiveTracked = pProj.liveTracked || sProj.liveTracked;
-    anyLiveTracked ||= bucketLiveTracked;
+    // Pure official server snapshot: NEVER apply speculative local token subtraction that causes drift!
+    // Automatic silent agy ConPTY sync refreshes this exact server value after turns, on refresh, and periodically.
+    const pClean = sanitizeOfficialWindow(bucket.primary, nowMs);
+    const sClean = bucket.secondary ? sanitizeOfficialWindow(bucket.secondary, nowMs) : { window: null, needsOfficialSync: false };
+    needsOfficialSync ||= pClean.needsOfficialSync || sClean.needsOfficialSync;
 
     return {
       ...bucket,
-      primary: pProj.window,
-      secondary: sProj.window,
+      primary: pClean.window,
+      secondary: sClean.window,
       exact: bucket.exact === true,
-      liveTracked: bucketLiveTracked,
-      rolledOver: Boolean(pProj.rolledOver || sProj.rolledOver),
+      liveTracked: false,
+      rolledOver: false,
       learnedBudget: budgets.learned ? { fiveHour: budgets.fiveHourBudget, weekly: budgets.weeklyBudget, source: budgets.source } : null,
     };
   });
 
-  return { buckets, anyLiveTracked, learnedBudget: primaryLearnedBudget };
+  return { buckets, anyLiveTracked, needsOfficialSync, learnedBudget: primaryLearnedBudget };
 }
 
 function readExternalQuotaSnapshot(dataDir, nowMs) {
@@ -930,6 +939,7 @@ class AntigravityDataSource {
         base.sourceKind = external.source === 'agy-statusline' ? 'agy-statusline' : 'quota-snapshot';
         base.officialSyncedAt = external.updatedAt || null;
         base.learnedBudget = projected.learnedBudget || null;
+        base.needsOfficialSync = projected.needsOfficialSync === true;
         base.updatedAt = projected.anyLiveTracked ? now.toISOString() : (external.updatedAt || base.updatedAt);
         if (external.activeModel) {
           base.activeModel = external.activeModel;

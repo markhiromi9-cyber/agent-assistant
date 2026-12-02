@@ -74,7 +74,7 @@ function renderLanguage(settings) {
     $('language-feedback').classList.toggle('has-error', languageError);
   }
 }
-const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','accountResetAlerts','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
+const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
 const numbers = ['scale','opacity','refreshSeconds','autoHideSeconds'];
 const peekPercentages = ['peekBottomPercent','peekSidePercent'];
 let current, phrasesEdited = false;
@@ -263,13 +263,13 @@ function setupCornerPeek() {
   window.addEventListener('blur',cancelRangePreviews);window.addEventListener('pagehide',cancelRangePreviews);
 }
 
-const bubblePageIds = ['quota','conversation','accounts','today','week','lastTurn','phrase','resetForecast'];
-const bubblePageNames = {quota:'额度',conversation:'对话状态',accounts:'账号管理',today:'今日用量',week:'本周用量',lastTurn:'最近一轮',phrase:'女仆台词',resetForecast:'窗口周期'};
+const bubblePageIds = ['weather','conversation','today','week','lastTurn','phrase'];
+const bubblePageNames = {weather:'时间与天气',conversation:'对话状态',today:'今日用量',week:'本周用量',lastTurn:'最近一轮',phrase:'女仆台词'};
 let bubblePagePending = null, bubblePageSaving = false, bubblePageMessage = '', bubblePageError = false, draggingBubblePage = null, bubblePageSortable;
 function bubblePageConfig(settings = current?.settings || {}) {
   const order = [...new Set([...(Array.isArray(settings.bubblePageOrder)?settings.bubblePageOrder:[]),...bubblePageIds])].filter(id=>bubblePageIds.includes(id));
   const hidden = order.filter(id=>settings.bubbleHiddenPages?.includes(id));
-  return {bubblePageOrder:order,bubbleHiddenPages:hidden,defaultBubblePage:settings.defaultBubblePage||settings.mode||'quota'};
+  return {bubblePageOrder:order,bubbleHiddenPages:hidden,defaultBubblePage:settings.defaultBubblePage||settings.mode||'weather'};
 }
 function renderBubblePages() {
   const config = bubblePagePending || bubblePageConfig();
@@ -589,87 +589,68 @@ function render(value) {
       || '正在等待可见的 Antigravity 窗口；窗口内模式不使用全局置顶。');
   for(const id of numbers.filter(id=>!['scale','opacity'].includes(id))) $(id).value = value.settings[id];
   renderBubblePages();
-  $('bucketId').replaceChildren();
-  for(const item of [{id:'',name:t('自动选择')},...(value.snapshot.buckets || [])]) { const option=document.createElement('option'); option.value=item.id; option.textContent=item.id==='demo'&&item.name==='演示窗口'?t('演示窗口'):item.name||item.id; $('bucketId').append(option); }
-  $('bucketId').value=value.settings.bucketId;
   if(!phrasesEdited) $('phrases').value=(i18n?.isDefaultPhrases?.(value.settings.phrases) ? value.settings.phrases.map(phrase=>t(phrase)) : value.settings.phrases).join('\n');
   renderCharacters(value);
   const status=value.snapshot.status;
-  $('status-dot').classList.toggle('live',['live','demo'].includes(status));
+  $('status-dot').classList.toggle('live',['live','demo'].includes(status) || ['live','demo'].includes(value.weather?.status));
   $('status-text').textContent=t(({live:'已连接本机 Antigravity',partial:'部分数据可用',offline:'暂时无法读取 Antigravity',connecting:'正在读取 Antigravity',demo:'正在预览演示数据'})[status]||status);
   $('error').textContent=t(value.snapshot.error||''); $('error').hidden=!value.snapshot.error;
-  $('data-detail').textContent=value.snapshot.account?.planType ? t('当前来源：{plan} · 数据来自本机 Antigravity 日志与 Hook', {plan:t(value.snapshot.account.planType)}) : t('用量与窗口状态来自本机 Antigravity 日志；无需填写 API 密钥。');
+  $('data-detail').textContent=t('时间与天气实时显示，本地对话用量来自 Antigravity 日志；无需填写 API 密钥。');
   $('demo-note').textContent=value.demo?t('· 当前为演示模式'):'';
   $('autostart-note').textContent=t(value.followError || (value.followSupported === false ? 'Windows 可携版支持自动跟随，演示或源码模式不修改系统启动项。' : '打开客户端时启动，退出客户端后自动退出；启动助手在后台等待下次打开。'));
-  renderStatusline(value.statusline, value.snapshot);
-  renderCalibration(value.settings);
+  renderWeatherSettings(value.settings, value.weather);
   renderChatApiKey(value.settings);
 }
-function renderStatusline(sl, snap) {
-  if (!$('statusline-cli-badge')) return;
-  const cliBadge = $('statusline-cli-badge');
-  const syncBadge = $('statusline-sync-badge');
-  const fb = $('statusline-feedback');
-  if (!sl) return;
-  cliBadge.textContent = t(sl.cliFound ? '已检测到 agy CLI ✓' : '未安装 agy CLI');
-  cliBadge.classList.toggle('is-ok', sl.cliFound === true);
-  syncBadge.textContent = t(sl.enabled ? '官方 statusLine 已启用 ✓' : '尚未启用实时桥接');
-  syncBadge.classList.toggle('is-ok', sl.enabled === true);
-  $('statusline-enable').disabled = false;
-  $('statusline-disable').disabled = !sl.configured;
-  if (sl.snapshot?.exact && sl.snapshot?.updatedAt) {
-    const time = new Date(sl.snapshot.updatedAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    fb.textContent = snap?.learnedBudget
-      ? t('已同步官方实时额度（{time}，共 {n} 个额度池）；已自动校准容量，关闭 agy 后持续追踪新对话。', { time, n: sl.snapshot.bucketCount || 1 })
-      : t('已同步官方实时额度（最近更新 {time}，共 {n} 个额度池）。', { time, n: sl.snapshot.bucketCount || 1 });
-    fb.hidden = false;
-  } else if (sl.enabled) {
-    fb.textContent = t('桥接已写入 ~/.gemini/antigravity-cli/settings.json；在终端运行一次 agy 即可收到 100% 官方真实剩余额度。');
-    fb.hidden = false;
-  } else if (sl.settingsError) {
-    fb.textContent = sl.settingsError;
-    fb.hidden = false;
-  }
-}
-if ($('statusline-enable')) $('statusline-enable').addEventListener('click', async () => {
-  const fb = $('statusline-feedback');
-  try {
-    const result = await window.maid.configureStatusline(true);
-    renderStatusline(result);
-    fb.textContent = t('已启用官方 agy statusLine 桥接！在终端运行 agy 后挂件会立即显示官方真实剩余额度。');
-    fb.hidden = false;
-  } catch (error) {
-    fb.textContent = error?.message || t('配置失败，请重试。');
-    fb.hidden = false;
-  }
-});
-if ($('statusline-disable')) $('statusline-disable').addEventListener('click', async () => {
-  const fb = $('statusline-feedback');
-  try {
-    const result = await window.maid.configureStatusline(false);
-    renderStatusline(result);
-    fb.textContent = t('已关闭官方 agy statusLine 实时桥接，原 CLI 其余配置保持不变。');
-    fb.hidden = false;
-  } catch (error) {
-    fb.textContent = error?.message || t('关闭失败，请重试。');
-    fb.hidden = false;
-  }
-});
-function renderCalibration(s) {
-  if (!$('cal-primary')) return;
-  const cal = s?.quotaCalibration;
-  const status = $('cal-status');
-  if (cal && Number.isFinite(cal.primaryRemainingPercent)) {
-    if (!$('cal-primary').matches(':focus') && !$('cal-primary').value) $('cal-primary').value = String(cal.primaryRemainingPercent);
-    if (!$('cal-secondary').matches(':focus') && !$('cal-secondary').value && Number.isFinite(cal.secondaryRemainingPercent)) $('cal-secondary').value = String(cal.secondaryRemainingPercent);
-    const when = Number.isFinite(cal.calibratedAt) ? new Date(cal.calibratedAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : '';
-    status.textContent = t('已于 {time} 校准（5h 基准 {p}%）；新对话消耗会自动平滑扣减。', { time: when, p: cal.primaryRemainingPercent });
+function renderWeatherSettings(s, w) {
+  if (!$('weatherCity')) return;
+  if (!$('weatherCity').matches(':focus')) $('weatherCity').value = s?.weatherCity || '';
+  if ($('weatherUnit')) $('weatherUnit').value = s?.weatherUnit === 'F' ? 'F' : 'C';
+  const status = $('weather-status');
+  if (!status || !w) return;
+  const loc = i18n?.getLocale?.() || 'zh-CN';
+  const unit = w.unit === 'F' ? '°F' : '°C';
+  if (typeof w.temperature === 'number' && Number.isFinite(w.temperature)) {
+    const cond = loc === 'en' ? (w.conditionEn || '') : (w.conditionZh || '');
+    const city = loc === 'en' && w.cityEn ? w.cityEn : (w.city || '');
+    const time = w.updatedAt ? new Date(w.updatedAt).toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' }) : '';
+    status.textContent = t('当前：{city} · {cond} {temp}{unit}（{time} 更新）', { city: city || t('当前位置'), cond, temp: w.temperature, unit, time: time || '--' });
+    status.classList.remove('has-error');
+    status.hidden = false;
+  } else if (w.error) {
+    status.textContent = t(w.error);
+    status.classList.add('has-error');
     status.hidden = false;
   } else {
-    status.textContent = t('当前为自动估算模式，可随时对照 Antigravity 客户端校准。');
+    status.textContent = t('正在获取天气…');
+    status.classList.remove('has-error');
     status.hidden = false;
   }
 }
+if ($('weather-save')) $('weather-save').addEventListener('click', async () => {
+  const city = $('weatherCity').value.trim();
+  const unit = $('weatherUnit').value === 'F' ? 'F' : 'C';
+  const status = $('weather-status');
+  status.textContent = t('正在获取天气…');
+  status.classList.remove('has-error');
+  status.hidden = false;
+  const value = await window.maid.setSettings({ weatherCity: city, weatherUnit: unit });
+  const w = await window.maid.refreshWeather();
+  render({ ...value, weather: w });
+});
+if ($('weather-auto')) $('weather-auto').addEventListener('click', async () => {
+  $('weatherCity').value = '';
+  const status = $('weather-status');
+  status.textContent = t('正在自动定位获取天气…');
+  status.classList.remove('has-error');
+  status.hidden = false;
+  const value = await window.maid.setSettings({ weatherCity: '' });
+  const w = await window.maid.refreshWeather();
+  render({ ...value, weather: w });
+});
+if ($('weatherUnit')) $('weatherUnit').addEventListener('change', async () => {
+  const value = await window.maid.setSettings({ weatherUnit: $('weatherUnit').value === 'F' ? 'F' : 'C' });
+  render(value);
+});
 function renderChatApiKey(s) {
   if (!$('chat-api-key')) return;
   const hasKey = typeof s?.chatApiKey === 'string' && s.chatApiKey.trim().length > 0;
@@ -678,41 +659,6 @@ function renderChatApiKey(s) {
   status.textContent = t(hasKey ? '已保存 Gemini API Key（本机加密存储），可直接与星喵对话。' : '未填写 Gemini API Key（如已安装 agy CLI 也可免密钥聊天）。');
   status.hidden = false;
 }
-if ($('cal-apply')) $('cal-apply').addEventListener('click', async () => {
-  const rawPrimary = $('cal-primary').value.trim();
-  const primary = Number(rawPrimary);
-  if (rawPrimary === '' || !Number.isFinite(primary) || primary < 0 || primary > 100) {
-    $('cal-status').textContent = t('请输入 0–100 之间的 5 小时剩余百分比。');
-    $('cal-status').hidden = false;
-    return;
-  }
-  const rawSecondary = $('cal-secondary').value.trim();
-  const secondary = rawSecondary !== '' && Number.isFinite(Number(rawSecondary)) ? Math.max(0, Math.min(100, Number(rawSecondary))) : null;
-  const rawHours = $('cal-reset-hours').value.trim();
-  const hours = rawHours !== '' && Number.isFinite(Number(rawHours)) && Number(rawHours) > 0 ? Math.min(5, Number(rawHours)) : null;
-  const nowMs = Date.now();
-  const resetsAt = hours !== null ? Math.floor((nowMs + hours * 3600 * 1000) / 1000) : null;
-  const value = await window.maid.setSettings({
-    quotaCalibration: {
-      primaryRemainingPercent: Number(primary.toFixed(1)),
-      secondaryRemainingPercent: secondary !== null ? Number(secondary.toFixed(1)) : null,
-      resetsAt,
-      calibratedAt: nowMs,
-    },
-  });
-  render(value);
-  $('cal-status').textContent = t('校准已生效！气泡已更新为 {p}% 剩余。', { p: Number(primary.toFixed(1)) });
-  $('cal-status').hidden = false;
-});
-if ($('cal-reset')) $('cal-reset').addEventListener('click', async () => {
-  $('cal-primary').value = '';
-  $('cal-secondary').value = '';
-  $('cal-reset-hours').value = '';
-  const value = await window.maid.setSettings({ quotaCalibration: null });
-  render(value);
-  $('cal-status').textContent = t('已恢复本机自动估算模式。');
-  $('cal-status').hidden = false;
-});
 if ($('chat-api-key-save')) $('chat-api-key-save').addEventListener('click', async () => {
   const key = $('chat-api-key').value.trim();
   if (!key) {
@@ -755,8 +701,8 @@ if ($('language')) $('language').addEventListener('change', async () => {
 for(const id of booleans.filter(id => id !== 'sound' && id !== 'peekAtCorners')) $(id).addEventListener('change',()=>window.maid.setSettings({[id]:$(id).checked}));
 if ($('chatPageEnabled')) $('chatPageEnabled').addEventListener('change', () => window.maid.setSettings({chatPageEnabled:$('chatPageEnabled').checked}));
 if ($('open-chat-manager')) $('open-chat-manager').addEventListener('click', () => window.maid.openChatManager());
-for(const id of [...numbers.filter(id=>!['scale','opacity'].includes(id)),'bucketId']) {
-  $(id).addEventListener('change',()=>window.maid.setSettings({[id]:numbers.includes(id)?Number($(id).value):$(id).value}));
+for(const id of numbers.filter(id=>!['scale','opacity'].includes(id))) {
+  $(id).addEventListener('change',()=>window.maid.setSettings({[id]:Number($(id).value)}));
 }
 $('phrases').addEventListener('input',()=>{phrasesEdited=true;phrasesMessage='';$('saved').textContent='';});
 $('save-phrases').addEventListener('click',async()=>{const phrases=!phrasesEdited&&i18n?.isDefaultPhrases?.(current?.settings.phrases)?current.settings.phrases:$('phrases').value.split('\n').map(x=>x.trim()).filter(Boolean);if(!phrases.length){phrasesMessage='请至少写一句台词';$('saved').textContent=t(phrasesMessage);return;}await window.maid.setSettings({phrases});phrasesEdited=false;phrasesMessage='已保存';$('saved').textContent=t(phrasesMessage);});

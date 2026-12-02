@@ -14,7 +14,7 @@ const { watchStateChanges } = require('./auth-change-watch.cjs');
 const { launchThroughExplorer } = require('./windows-launch.cjs');
 const { prepareDataHome } = require('./data-home.cjs');
 const { readDesktopObservation } = require('./desktop-observation.cjs');
-const { statuslineStatus, installStatusline, uninstallStatusline } = require('./statusline-config.cjs');
+const { WeatherService, demoWeather } = require('./weather-service.cjs');
 
 app.setName('antigravity-maid-widget');
 const demoMode = process.argv.includes('--demo');
@@ -28,23 +28,8 @@ const settingsFile = path.join(dataDir, 'settings.json');
 let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
-let accountRegistry, accountAlarm, accountStorageError = false;
 
-function accountManagement() {
-  const view = accountRegistry?.snapshot(demoMode ? null : source?.accountIdentity) || { accounts: [], count: 0 };
-  return { ...view, storageError: accountStorageError || view.storageError === true };
-}
-function notifyAccountReset(event) {
-  if (quitting) return;
-  const account = accountManagement().accounts.find(value => value.id === event.id);
-  if (widget && !widget.isDestroyed()) widget.webContents.send('account-reset', {
-    id: event.id, label: account ? i18n.accountLabel(account) : event.label, resetsAt: event.resetsAt, estimated: event.estimated,
-  });
-  broadcast();
-}
-
-let widget, settingsWindow, chatWindow, chatService, tray, source, timer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
-let resetForecastSource;
+let widget, settingsWindow, chatWindow, chatService, tray, source, weatherService, timer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
 let followRegistered = null, followLaunchGeneration = 0, refreshGeneration = 0;
 const followSupported = process.platform === 'win32' && app.isPackaged && !demoMode;
 let followError = '';
@@ -59,18 +44,20 @@ let visualMotion = null, poseTimer = null, poseResume = null, poseEpoch = 0;
 let cornerPeekPreview = null, appearancePreview = null, appearancePreviewOrigin = null;
 
 function save() { writeSettings(settingsFile, settings); }
+function currentWeather() {
+  if (demoMode) return demoWeather(settings.weatherUnit);
+  return weatherService ? weatherService.snapshot() : { status: 'loading', unit: settings.weatherUnit };
+}
 function state() {
   const characters = library.list();
   const active = characters.find(item => item.id === settings.activeCharacterId && item.available) || characters.find(item => item.id === library.defaultId);
   const dock = cornerDockState();
   return {
     settings, settingsRevision, snapshot,
-    resetForecast: resetForecastSource?.snapshot() || { status: 'connecting', source: 'https://antigravity.google/docs' },
+    weather: currentWeather(),
     demo: demoMode, version: app.getVersion(), characters, followSupported, followError: t(followError),
     windowContainment: windowModeState(), cornerDock: dock, visualPose: visualPoseState(dock),
     activeCharacterId: active.id, characterUrl: active.url, characterName: i18n.characterName(active),
-    accountManagement: accountManagement(),
-    statusline: statuslineStatus({ dataDir }),
   };
 }
 function broadcast() {
@@ -393,9 +380,9 @@ function updateSettings(patch) {
   }
   i18n.setLocale(settings.language);
   if (appearanceOrigin) applyAppearanceGeometry(appearanceOrigin);
-  applyWindowSettings(); schedule(); resetForecastSource?.setEnabled(!settings.bubbleHiddenPages?.includes('resetForecast')); broadcast();
-  if (Object.hasOwn(safe, 'quotaCalibration') || Object.hasOwn(safe, 'fiveHourTokenBudget') || Object.hasOwn(safe, 'weeklyTokenBudget')) {
-    void refresh();
+  applyWindowSettings(); schedule(); broadcast();
+  if ((Object.hasOwn(safe, 'weatherCity') || Object.hasOwn(safe, 'language')) && !demoMode && weatherService) {
+    void weatherService.refresh({ force: true });
   }
   if (Object.hasOwn(safe, 'chatApiKey') && chatService) {
     void chatService.listModels().catch(() => {});
@@ -406,10 +393,10 @@ function updateTray() {
   i18n.register?.({ '桌宠聊天': 'Companion chat' });
   if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.setTitle(t('Antigravity 女仆 · 设置'));
   if (!tray) return;
-  tray.setToolTip(t('Antigravity 女仆 · 用量与陪伴'));
+  tray.setToolTip(t('Antigravity 女仆 · 时间天气与陪伴'));
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: t('显示女仆 · Ctrl+Alt+M'), click: show },
-    { label: t('刷新额度'), click: () => refresh() },
+    { label: t('刷新天气与状态'), click: () => refresh({ manual: true }) },
     { label: t('桌宠聊天'), click: openChatManager },
     { label: t('切换形象'), submenu: characterMenuItems() },
     { label: t('设置'), click: openSettings },
@@ -485,7 +472,10 @@ function resetPosition() {
   widget.setBounds({ ...settings.position, ...size });
   save(); show();
 }
-async function refresh() {
+async function refresh({ manual = false } = {}) {
+  if (manual && !demoMode && weatherService) {
+    void weatherService.refresh({ force: true });
+  }
   if (refreshing) return refreshing;
   const generation = refreshGeneration;
   const task = (async () => {
@@ -493,25 +483,8 @@ async function refresh() {
     try {
       const next = demoMode ? require('./demo.cjs')() : await source.read();
       if (generation !== refreshGeneration || next.invalidated || quitting) return snapshot;
-      if (!demoMode && accountRegistry && next.status === 'live' && !next.error && source.accountIdentity) {
-        const deadlinesPersisted = accountAlarm?.check() !== false;
-        try {
-          if (deadlinesPersisted) {
-            const presentation = source.accountPresentation;
-            accountRegistry.observe({
-              key: source.accountIdentity,
-              planType: next.account?.planType,
-              buckets: next.buckets,
-              presentation: presentation?.key === source.accountIdentity && Number.isSafeInteger(presentation.generation) && presentation.generation === next.generation
-                ? presentation : null,
-            });
-            accountStorageError = false;
-          } else accountStorageError = true;
-        } catch { accountStorageError = true; }
-        accountAlarm?.check();
-      }
-      snapshot = next.error && !next.clearPrevious && !next.accountChanged && !next.buckets?.length && snapshot.buckets?.length
-        ? { ...next, buckets: snapshot.buckets, updatedAt: snapshot.updatedAt, stale: true }
+      snapshot = next.error && !next.clearPrevious && !next.accountChanged && snapshot.today
+        ? { ...next, today: snapshot.today, weekly: snapshot.weekly, lastTurn: snapshot.lastTurn, updatedAt: snapshot.updatedAt, stale: true }
         : next;
       chatService?.notifyQuotaChange?.();
     } catch {
@@ -616,7 +589,7 @@ function action(name) {
   switch (name) {
     case 'show': show(); break;
     case 'hide': hide(); break;
-    case 'refresh': return refresh();
+    case 'refresh': return refresh({ manual: true });
     case 'bounce': if (widget && !widget.isDestroyed()) widget.webContents.send('bounce'); break;
     case 'settings': openSettings(); break;
     default: throw new Error(t('未知操作'));
@@ -726,16 +699,11 @@ function setupIpc() {
   chatHandle('chat-interrupt', () => companionChat().interrupt());
   chatHandle('chat-reconcile', () => companionChat().reconcile());
   chatHandle('chat-dream', () => companionChat().activeDream());
-  handle('refresh', () => refresh());
-  handle('statusline-status', () => statuslineStatus({ dataDir }));
-  handle('configure-statusline', (_event, enable) => {
-    const sourceBridge = path.join(root, 'plugins', 'antigravity-maid-widget', 'statusline-bridge.cjs');
-    const result = enable === false ? uninstallStatusline({ dataDir }) : installStatusline({ sourceBridge, dataDir });
-    broadcast();
-    return result;
+  handle('refresh', () => refresh({ manual: true }));
+  handle('refresh-weather', async () => {
+    if (demoMode) return demoWeather(settings.weatherUnit);
+    return weatherService ? await weatherService.refresh({ force: true }) : currentWeather();
   });
-  handle('refresh-reset-forecast', () => resetForecastSource?.refresh());
-  handle('open-reset-source', () => require('electron').shell.openExternal('https://antigravity.google/docs'));
   handle('list-conversations', () => passiveConversationServices().target.list());
   handle('select-conversation', async (_event, id) => {
     const services = passiveConversationServices();
@@ -745,17 +713,6 @@ function setupIpc() {
     return result;
   });
   handle('inspect-conversation', () => passiveConversationServices().status.read());
-  handle('list-accounts', () => accountManagement());
-  handle('rename-account', (_event, id, label) => {
-    if (demoMode || !accountRegistry) return accountManagement();
-    accountRegistry.rename(id, label);
-    broadcast(); return accountManagement();
-  });
-  handle('remove-account', (_event, id) => {
-    if (demoMode || !accountRegistry) return accountManagement();
-    accountRegistry.remove(id);
-    accountAlarm?.check(); broadcast(); return accountManagement();
-  });
   handle('settings', (event, patch) => {
     if (event.sender !== settingsWindow?.webContents && event.sender !== widget.webContents) throw new Error(t('无效窗口'));
     return updateSettings(patch);
@@ -856,7 +813,7 @@ async function startControl() {
       if (req.method === 'GET' && req.url === '/status') {
         const character = state();
         reply(200, JSON.stringify({
-          ...snapshot, resetForecast: resetForecastSource?.snapshot(), visible: widget.isVisible(), demo: demoMode,
+          ...snapshot, weather: currentWeather(), visible: widget.isVisible(), demo: demoMode,
           version: app.getVersion(), activeCharacterId: character.activeCharacterId, characterName: character.characterName,
           characterCount: character.characters.length, followAntigravity: settings.followAntigravity, followSupported, followError,
           stayInAntigravityWindow: settings.stayInAntigravityWindow, windowContainment: windowModeState(),
@@ -904,21 +861,13 @@ else {
     if (!library.get(settings.activeCharacterId)?.available) settings.activeCharacterId = library.defaultId;
     source = new AntigravityDataSource({ dataDir, getSettings: () => settings });
     if (!demoMode) {
-      const { AccountRegistry } = require('./account-registry.cjs');
-      const { AccountAlarm } = require('./account-alarm.cjs');
-      accountRegistry = new AccountRegistry({ file: path.join(dataDir, 'account-registry.json') });
-      accountAlarm = new AccountAlarm({
-        registry: accountRegistry,
-        enabled: () => settings.accountResetAlerts !== false,
-        notify: notifyAccountReset,
+      stopStateWatch = watchStateChanges({ dataDir, onChange: stateFileChanged });
+      weatherService = new WeatherService({
+        dataDir,
+        getSettings: () => settings,
+        onUpdate: () => { if (!quitting) broadcast(); },
       });
     }
-    if (!demoMode) stopStateWatch = watchStateChanges({ dataDir, onChange: stateFileChanged });
-    resetForecastSource = new (require('./reset-forecast.cjs').ResetForecast)({
-      getSnapshot: () => snapshot,
-      demo: demoMode,
-      onChange: () => { if (!quitting) broadcast(); },
-    });
     setupIpc(); await createWidget();
     if (settings.characterPath && fs.existsSync(settings.characterPath)) {
       try {
@@ -928,13 +877,16 @@ else {
       } catch {}
     }
     tray = new Tray(process.platform === 'win32' ? path.join(root, 'assets', 'app-icon.ico') : path.join(root, 'assets', 'icons', 'tray-32.png'));
-    tray.setToolTip(t('Antigravity 女仆 · 用量与陪伴')); tray.on('click', show); updateTray();
+    tray.setToolTip(t('Antigravity 女仆 · 时间天气与陪伴')); tray.on('click', show); updateTray();
     screen.on('display-removed', () => resetPosition());
     globalShortcut.register('Control+Alt+M', () => widget.isVisible() ? hide() : show());
     globalShortcut.register('Control+Alt+Q', () => action('bounce'));
     globalShortcut.register('Control+Alt+Shift+M', () => updateSettings({ clickThrough: !settings.clickThrough }));
-    await startControl(); show(); schedule(); refresh(); accountAlarm?.start();
-    resetForecastSource.setEnabled(!settings.bubbleHiddenPages?.includes('resetForecast'));
+    await startControl(); show(); schedule(); refresh();
+    if (!demoMode && weatherService) {
+      weatherService.start();
+      void weatherService.refresh();
+    }
   }).catch(error => { dialog.showErrorBox(t('Antigravity 女仆启动失败'), t(error.message)); app.quit(); });
 }
 
@@ -965,7 +917,7 @@ app.on('before-quit', event => {
   }
   try { chatService?.close(); } catch { event.preventDefault(); return; }
   cancelPose(true);
-  accountAlarm?.close();
-  quitting = true; resetForecastSource?.close(); clearInterval(timer); clearTimeout(stateRefreshTimer); windowMode?.close(); stopStateWatch?.(); desktopMonitor?.stop(); globalShortcut.unregisterAll(); source?.close(); controlServer?.close();
+  weatherService?.close();
+  quitting = true; clearInterval(timer); clearTimeout(stateRefreshTimer); windowMode?.close(); stopStateWatch?.(); desktopMonitor?.stop(); globalShortcut.unregisterAll(); source?.close(); controlServer?.close();
   if (ownsControl) try { fs.unlinkSync(path.join(dataDir, 'control.json')); } catch {}
 });

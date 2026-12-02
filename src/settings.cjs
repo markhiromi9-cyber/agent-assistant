@@ -18,7 +18,6 @@ const DEFAULTS = Object.freeze({
   clickThrough: false,
   sound: true,
   interactionSound: defaultInteractionSound,
-  accountResetAlerts: true,
   autoStart: false,
   followAntigravity: true,
   stayInAntigravityWindow: false,
@@ -28,11 +27,9 @@ const DEFAULTS = Object.freeze({
   refreshSeconds: 60,
   peekSidePercent: 100,
   peekBottomPercent: 50,
-  fiveHourTokenBudget: 10_000_000,
-  weeklyTokenBudget: 50_000_000,
-  quotaCalibration: null,
-  bucketId: '',
-  mode: 'quota',
+  weatherCity: '',
+  weatherUnit: 'C',
+  mode: 'weather',
   characterPath: '',
   activeCharacterId: 'starcat-fragile',
   position: null,
@@ -51,7 +48,7 @@ const DEFAULTS = Object.freeze({
   ],
 });
 
-const MODES = ['quota', 'conversation', 'accounts', 'today', 'week', 'lastTurn', 'phrase', 'resetForecast'];
+const MODES = ['weather', 'conversation', 'today', 'week', 'lastTurn', 'phrase'];
 
 function clamp(value, min, max, fallback) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
@@ -64,7 +61,7 @@ function sanitize(input = {}) {
   if (typeof input.chatModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(input.chatModel)) s.chatModel = input.chatModel;
   if (['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(input.chatReasoningEffort)) s.chatReasoningEffort = input.chatReasoningEffort;
   if (typeof input.chatApiKey === 'string') s.chatApiKey = input.chatApiKey.trim().slice(0, 256);
-  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'accountResetAlerts', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
+  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
     if (typeof input[key] === 'boolean') s[key] = input[key];
   }
   s.scale = clamp(input.scale, 0.6, 1.6, DEFAULTS.scale);
@@ -73,30 +70,23 @@ function sanitize(input = {}) {
   s.opacity = clamp(input.opacity, 0.35, 1, DEFAULTS.opacity);
   s.refreshSeconds = clamp(input.refreshSeconds, 10, 600, DEFAULTS.refreshSeconds);
   s.autoHideSeconds = clamp(input.autoHideSeconds, 0, 300, DEFAULTS.autoHideSeconds);
-  s.fiveHourTokenBudget = Math.round(clamp(input.fiveHourTokenBudget, 100_000, 1_000_000_000, DEFAULTS.fiveHourTokenBudget));
-  s.weeklyTokenBudget = Math.round(clamp(input.weeklyTokenBudget, 500_000, 5_000_000_000, DEFAULTS.weeklyTokenBudget));
-  if (input.quotaCalibration && typeof input.quotaCalibration === 'object' && !Array.isArray(input.quotaCalibration)) {
-    const qc = input.quotaCalibration;
-    const primary = typeof qc.primaryRemainingPercent === 'number' && Number.isFinite(qc.primaryRemainingPercent)
-      ? Math.max(0, Math.min(100, Number(qc.primaryRemainingPercent.toFixed(1)))) : null;
-    const secondary = typeof qc.secondaryRemainingPercent === 'number' && Number.isFinite(qc.secondaryRemainingPercent)
-      ? Math.max(0, Math.min(100, Number(qc.secondaryRemainingPercent.toFixed(1)))) : null;
-    const resetsAt = typeof qc.resetsAt === 'number' && Number.isFinite(qc.resetsAt) && qc.resetsAt > 0
-      ? Math.floor(qc.resetsAt) : null;
-    const calibratedAt = typeof qc.calibratedAt === 'number' && Number.isFinite(qc.calibratedAt) && qc.calibratedAt > 0
-      ? Math.floor(qc.calibratedAt) : null;
-    if (primary !== null && calibratedAt !== null) {
-      s.quotaCalibration = { primaryRemainingPercent: primary, secondaryRemainingPercent: secondary, resetsAt, calibratedAt };
-    }
-  }
-  if (typeof input.bucketId === 'string') s.bucketId = input.bucketId.slice(0, 100);
-  if (MODES.includes(input.mode) || s.chatPageEnabled && input.mode === 'chat') s.mode = input.mode;
-  s.bubblePageOrder = [...new Set((Array.isArray(input.bubblePageOrder) ? input.bubblePageOrder : []).filter(id => MODES.includes(id)))];
+  if (typeof input.weatherCity === 'string') s.weatherCity = input.weatherCity.trim().slice(0, 80);
+  if (input.weatherUnit === 'C' || input.weatherUnit === 'F') s.weatherUnit = input.weatherUnit;
+  const migratedMode = input.mode === 'quota' ? 'weather' : input.mode;
+  if (MODES.includes(migratedMode) || s.chatPageEnabled && migratedMode === 'chat') s.mode = migratedMode;
+  const rawOrder = (Array.isArray(input.bubblePageOrder) ? input.bubblePageOrder : [])
+    .map(id => id === 'quota' ? 'weather' : id)
+    .filter(id => MODES.includes(id));
+  s.bubblePageOrder = [...new Set(rawOrder)];
   s.bubblePageOrder.push(...MODES.filter(id => !s.bubblePageOrder.includes(id)));
-  const hidden = new Set((Array.isArray(input.bubbleHiddenPages) ? input.bubbleHiddenPages : []).filter(id => MODES.includes(id)));
-  if (hidden.size === MODES.length) hidden.delete(MODES.includes(input.defaultBubblePage) ? input.defaultBubblePage : s.mode);
+  const rawHidden = (Array.isArray(input.bubbleHiddenPages) ? input.bubbleHiddenPages : [])
+    .map(id => id === 'quota' ? 'weather' : id)
+    .filter(id => MODES.includes(id));
+  const hidden = new Set(rawHidden);
+  const migratedDefault = input.defaultBubblePage === 'quota' ? 'weather' : input.defaultBubblePage;
+  if (hidden.size === MODES.length) hidden.delete(MODES.includes(migratedDefault) ? migratedDefault : s.mode);
   s.bubbleHiddenPages = s.bubblePageOrder.filter(id => hidden.has(id));
-  s.defaultBubblePage = MODES.includes(input.defaultBubblePage) ? input.defaultBubblePage : s.mode;
+  s.defaultBubblePage = MODES.includes(migratedDefault) ? migratedDefault : s.mode;
   if (hidden.has(s.defaultBubblePage)) s.defaultBubblePage = s.bubblePageOrder.find(id => !hidden.has(id));
   if (interactionSoundIds.has(input.interactionSound)) s.interactionSound = input.interactionSound;
   if (typeof input.characterPath === 'string') s.characterPath = input.characterPath;

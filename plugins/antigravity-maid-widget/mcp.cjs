@@ -16,7 +16,7 @@ const MAX_BYTES = 1024 * 1024;
 const TOOLS = [
   {
     name: 'get_widget_status',
-    description: '查看正在运行的 Antigravity 女仆挂件的安全状态、本地 5 小时窗口快照与 token 用量汇总。桌面挂件须先通过 start.cmd 启动。',
+    description: '查看正在运行的 Antigravity 女仆挂件的安全状态、实时天气与本地 token 用量汇总。桌面挂件须先启动。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { title: '查看女仆挂件状态', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },

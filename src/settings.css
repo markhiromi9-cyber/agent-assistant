@@ -109,10 +109,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 ::-webkit-scrollbar-thumb{background:#d7cef0}
 .calibration-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0}
 .calibration-grid label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#5a5085}
-.calibration-grid input,.chat-apikey-row input{padding:7px 9px;border:1px solid #dfd7f2;border-radius:10px;background:#faf8ff;color:#322b4d;font:inherit;font-size:13px}
+.calibration-grid input,.chat-apikey-row input,.weather-city-row input{padding:7px 9px;border:1px solid #dfd7f2;border-radius:10px;background:#faf8ff;color:#322b4d;font:inherit;font-size:13px}
 .calibration-actions,.chat-model-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .settings-divider{border:0;border-top:1px solid #efeafb;margin:14px 0}
-.chat-apikey-row input{width:200px;max-width:48%}
+.chat-apikey-row input,.weather-city-row input{width:200px;max-width:48%}
 .statusline-meta{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 4px}
 .sl-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#f2edfc;color:#6e629c;border:1px solid #e2daf5}
 .sl-badge.is-ok{background:#ebe4ff;color:#4f3fa3;border-color:#c6b6f0}

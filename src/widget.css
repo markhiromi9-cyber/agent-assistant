@@ -29,16 +29,20 @@ header b{font-weight:650}
 .connection{width:6px;height:6px;background:#a8bbb6;border-radius:50%;margin-left:1px;box-shadow:0 0 0 3px #e8eeeb}
 .connection.live{background:var(--theme-progress-end);box-shadow:0 0 0 3px var(--theme-pill)}
 .connection.offline{background:#d99b62}
-.headline{display:flex;justify-content:center;align-items:baseline;gap:2px;height:71px;margin-top:4px;color:var(--theme-accent);font-variant-numeric:tabular-nums}
-.rolling{font-weight:800;font-size:60px;letter-spacing:-2px;line-height:1.1}
-.percent{font-size:31px;font-weight:750}
-.remaining-label{font-size:11px;margin-left:6px;color:var(--theme-muted);font-weight:600}
-.quota-track{height:4px;border-radius:5px;background:var(--theme-track);overflow:hidden;width:208px;margin:4px auto 8px}
-.quota-track span{height:100%;width:0;display:block;border-radius:5px;background:linear-gradient(90deg,var(--theme-progress-start),var(--theme-progress-end));transition:width 1s}
-.quota-details{display:flex;align-items:center;justify-content:center;gap:16px;color:var(--theme-muted);font-size:13px;font-weight:600;line-height:18px;white-space:nowrap}
-.reset-row{display:flex;justify-content:center;align-items:center;gap:7px;height:29px;margin-top:7px}
-.reset-tag{background:var(--theme-accent);border-radius:6px;color:#fff;font-size:10px;line-height:18px;padding:0 6px}
-time{font-size:19px;font-weight:750;color:var(--theme-accent);font-variant-numeric:tabular-nums}
+.weather-view{height:143px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-top:2px}
+.clock-headline{display:flex;justify-content:center;align-items:baseline;height:52px;color:var(--theme-accent);font-variant-numeric:tabular-nums}
+.clock-value{display:inline-flex;align-items:baseline;gap:2px}
+.clock-time{font-weight:800;font-size:48px;letter-spacing:-1.5px;line-height:1.05;color:inherit}
+.clock-seconds{font-size:18px;font-weight:750;letter-spacing:0;opacity:.72}
+.clock-date{font-size:12px;line-height:17px;font-weight:650;color:var(--theme-muted);letter-spacing:.3px;margin-top:1px}
+.weather-card{margin:8px auto 0;padding:7px 12px;border-radius:14px;background:color-mix(in srgb,var(--theme-pill) 88%,transparent);border:1px solid color-mix(in srgb,var(--theme-toolbar-border) 75%,transparent);display:flex;align-items:center;justify-content:center;gap:9px;max-width:254px;min-width:196px;min-height:46px}
+.weather-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;color:var(--theme-accent)}
+.weather-icon svg{display:block;width:28px;height:28px}
+.weather-temp{font-size:25px;font-weight:800;line-height:1;letter-spacing:-.8px;color:var(--theme-accent);font-variant-numeric:tabular-nums;flex:none}
+.weather-meta{display:flex;flex-direction:column;align-items:flex-start;min-width:0;text-align:left;gap:1px}
+.weather-condition{font-size:12.5px;line-height:16px;font-weight:700;color:var(--theme-text);max-width:132px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.weather-details{font-size:10.5px;line-height:14px;font-weight:600;color:var(--theme-muted);max-width:132px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.weather-card.is-offline .weather-temp{color:var(--theme-muted);font-size:20px}
 footer{display:flex;justify-content:center;align-items:center;color:var(--theme-muted);margin-top:3px;height:22px;position:relative;z-index:3}
 .page-navigation{gap:6px}
 footer button{display:grid;place-items:center;padding:0;width:30px;height:22px;border:1px solid color-mix(in srgb,var(--theme-toolbar-border) 70%,transparent);border-radius:8px;background:var(--theme-pill);transition:background .14s,color .14s,border-color .14s}
@@ -193,10 +197,9 @@ footer button:hover:not(:disabled){background:var(--theme-pill-hover);color:var(
 .widget.is-mirrored .notice{left:auto;right:77px}
 .widget.is-mirrored .demo-label{left:auto;right:17px}
 
-.quota-value{display:inline-flex;align-items:baseline;gap:2px}
 /* The moving highlight follows the character palette without changing numeric layout. */
 @supports ((background-clip:text) or (-webkit-background-clip:text)){
-  .quota-shimmer .quota-value{
+  .clock-shimmer .clock-value{
     --quota-base:var(--theme-quota-base);
     --quota-mid:var(--theme-quota-mid);
     --quota-deep:var(--theme-quota-deep);
@@ -209,16 +212,15 @@ footer button:hover:not(:disabled){background:var(--theme-pill-hover);color:var(
     -webkit-text-fill-color:transparent;
     animation:quotaShimmer 4.2s linear infinite;
   }
-  .warning .quota-shimmer .quota-value{--quota-base:#a46529;--quota-mid:#cf8e36;--quota-deep:#8f5125;--quota-glow:#efc575}
-  .hidden-bubble .quota-shimmer .quota-value{animation-play-state:paused}
+  .hidden-bubble .clock-shimmer .clock-value{animation-play-state:paused}
 }
 @keyframes quotaShimmer{from{background-position:200% 0,0% 0}to{background-position:-100% 0,200% 0}}
 
 /* English has longer labels. Keep the original Chinese metrics untouched and
    reserve room for translated words inside the existing fixed bubble shape. */
-html:lang(en) header{font-size:18px;gap:6px;white-space:nowrap}
-html:lang(en) .quota-details{gap:12px;font-size:12px}
-html:lang(en) .reset-tag{font-size:10px;padding:0 5px}
+html:lang(en) header{font-size:17px;gap:6px;white-space:nowrap}
+html:lang(en) .weather-condition{font-size:11.5px}
+html:lang(en) .weather-details{font-size:10px}
 html:lang(en) .eyebrow{font-size:13px;letter-spacing:.55px;line-height:20px}
 html:lang(en) .alternate>span:last-child{font-size:13px;line-height:18px;max-width:100%;text-wrap:balance}
 html:lang(en) .conversation-metric{font-size:13px;gap:6px}
