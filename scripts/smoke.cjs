@@ -28,10 +28,11 @@ app.whenReady().then(async () => {
   funEngine.feed({ snack: 'fish' });
   funEngine.addTodo('喝口水，准备发版 v0.5.0');
   const characters = lib.list();
-  if (characters.length !== 1 || !characters.every(c => c.available)) {
-    throw new Error('Expected 1 available built-in Starcat character, got: ' + JSON.stringify(characters));
+  if (characters.length !== 2 || !characters.every(c => c.available)) {
+    throw new Error('Expected 2 available built-in characters, got: ' + JSON.stringify(characters));
   }
   const active = lib.get('starcat-fragile');
+  const dragon = lib.get('silver-dragon-maid');
   const demoState = {
     settings: sanitize({ mode: 'weather', autoHideSeconds: 0, showBubble: true }),
     settingsRevision: 1,
@@ -193,6 +194,34 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(screenshotDir, 'widget-walk.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
     demoState.wandering = { enabled: false, active: false, phase: 'paused', direction: 0 };
     widgetWin.webContents.send('state', demoState);
+
+    // Switch to built-in Silver Dragon Maid and capture both idle & 4-frame walking screenshots!
+    demoState.activeCharacterId = dragon.id;
+    demoState.characterUrl = dragon.url;
+    demoState.walkUrls = dragon.walkUrls || [];
+    demoState.characterName = dragon.name;
+    demoState.settings = sanitize({ ...demoState.settings, activeCharacterId: dragon.id, mode: 'weather' });
+    demoState.settingsRevision++;
+    widgetWin.webContents.send('state', demoState);
+    await waitUntil(widgetWin, `document.getElementById('widget').dataset.themeCharacter === 'silver-dragon-maid' && document.getElementById('maid-image').src.includes('silver-dragon-maid.png') && document.getElementById('maid-image').complete`);
+    await new Promise(r => setTimeout(r, 250));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-dragon.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    demoState.wandering = { enabled: true, active: true, phase: 'strolling', direction: -1 };
+    widgetWin.webContents.send('state', demoState);
+    await waitUntil(widgetWin, `document.getElementById('widget').classList.contains('has-walk-sprites') && document.getElementById('maid-image').src.includes('silver-dragon-maid-walk-') && document.getElementById('maid-image').complete`);
+    await new Promise(r => setTimeout(r, 250));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-dragon-walk.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    // Restore Starcat default for subsequent checks
+    demoState.wandering = { enabled: false, active: false, phase: 'paused', direction: 0 };
+    demoState.activeCharacterId = active.id;
+    demoState.characterUrl = active.url;
+    demoState.walkUrls = active.walkUrls || [];
+    demoState.characterName = active.name;
+    demoState.settings = sanitize({ ...demoState.settings, activeCharacterId: active.id, mode: 'weather' });
+    demoState.settingsRevision++;
+    widgetWin.webContents.send('state', demoState);
   }
 
   // Verify laser chase visual states (watching badge + chasing 4-frame sprint)
@@ -230,7 +259,7 @@ app.whenReady().then(async () => {
     if (event.level === 'error' || event.level === 'warning') errors.push(`settings(${event.level}): ${event.message}`);
   });
   await settingsWin.loadFile(path.join(root, 'src', 'settings.html'));
-  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 1 && document.querySelectorAll('.bubble-page-card').length === 9`);
+  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 2 && document.querySelectorAll('.bubble-page-card').length === 9`);
 
   const settingsCheck = await settingsWin.webContents.executeJavaScript(`({
     title: document.title,
@@ -246,7 +275,7 @@ app.whenReady().then(async () => {
     hasWanderSpeed: Boolean(document.getElementById('wanderSpeed')),
     hasQuotaCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 1 || settingsCheck.pageCards !== 9 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || settingsCheck.hasQuotaCalibration) {
+  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 9 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || settingsCheck.hasQuotaCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {

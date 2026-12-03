@@ -17,8 +17,10 @@ async function build({ out } = {}) {
   const { packager } = await import('@electron/packager');
   const root = path.join(__dirname, '..');
   const pkg = require('../package.json');
-  if (!fs.existsSync(path.join(root, 'assets', 'characters', 'starcat-fragile.png'))) {
-    throw new Error('缺少 assets/characters/starcat-fragile.png 角色素材');
+  for (const sprite of ['starcat-fragile.png', 'silver-dragon-maid.png']) {
+    if (!fs.existsSync(path.join(root, 'assets', 'characters', sprite))) {
+      throw new Error(`缺少 assets/characters/${sprite} 角色素材`);
+    }
   }
   for (const file of runtimeFiles) {
     if (!fs.statSync(path.join(root, file)).isFile()) throw new Error(`Missing runtime file: ${file}`);
@@ -26,8 +28,8 @@ async function build({ out } = {}) {
   const output = await packager({
     dir: root,
     out: out || path.join(root, 'release'),
-    name: 'Antigravity-Maid-Widget',
-    executableName: 'Antigravity-Maid-Widget',
+    name: 'Agent-Assistant',
+    executableName: 'Agent-Assistant',
     platform: 'win32',
     arch: 'x64',
     overwrite: true,
@@ -38,8 +40,8 @@ async function build({ out } = {}) {
     ignore: file => !isRuntimePath(file),
     appVersion: pkg.version,
     win32metadata: {
-      ProductName: 'Antigravity Maid Widget',
-      FileDescription: 'Antigravity 女仆桌面挂件',
+      ProductName: 'Agent 助手',
+      FileDescription: 'Agent 助手 · 桌面陪伴挂件',
     },
   });
   fs.copyFileSync(path.join(root, 'assets', 'app-icon.ico'), path.join(output[0], 'app-icon.ico'));

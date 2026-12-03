@@ -1,11 +1,12 @@
 {
-  "name": "antigravity-maid-widget",
-  "version": "0.7.0",
-  "description": "Antigravity 女仆桌面挂件 · 时间天气、逗猫激光笔、4 帧漫步、系统监控、白噪音电台与星喵游乐场",
+  "name": "agent-assistant",
+  "productName": "Agent助手",
+  "version": "0.8.0",
+  "description": "Agent 助手桌面挂件 · 双内置形象（星喵-脆皮 / 银龙女仆）、4 帧漫步、逗猫激光笔、时间天气、系统监控与白噪音电台",
   "main": "src/entry.cjs",
   "private": true,
   "license": "MIT",
-  "author": "Antigravity Maid Widget contributors",
+  "author": "Agent 助手 contributors",
   "scripts": {
     "start": "electron .",
     "demo": "electron . --demo",

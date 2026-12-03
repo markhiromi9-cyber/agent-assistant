@@ -63,7 +63,7 @@ if (require.main === module) {
     console.log(removed ? `Removed Antigravity plugin from ${resolvedTarget}` : `Plugin was not installed at ${resolvedTarget}`);
   } else {
     const dest = install({ target: resolvedTarget });
-    console.log(`Installed Antigravity Maid Widget plugin to:\n  ${dest}`);
+    console.log(`Installed Agent 助手 (Agent Assistant) plugin to:\n  ${dest}`);
     console.log('Antigravity will automatically discover it on the next turn (or toggle it in Customizations).');
   }
 }

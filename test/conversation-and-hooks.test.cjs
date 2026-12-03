@@ -80,6 +80,7 @@ test('MCP server protocol responds cleanly and redacts secrets / custom labels',
     today: { tokens: 1234 },
   });
   assert.equal(scrubbed.characterName, '星喵-脆皮');
+  assert.equal(safeValue({ activeCharacterId: 'silver-dragon-maid', characterName: 'Custom' }).characterName, '银龙女仆');
   assert.equal('token' in scrubbed, false);
   assert.equal(scrubbed.today.tokens, 1234);
 });

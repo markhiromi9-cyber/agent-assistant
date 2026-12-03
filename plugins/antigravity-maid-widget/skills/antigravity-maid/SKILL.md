@@ -3,9 +3,9 @@ name: antigravity-maid
 description: Check status, live weather, affection level, and local token usage from the running Antigravity Maid desktop widget, control actions (bounce, celebrate, feed, refresh, show, hide, settings), or play mini-games (fortune, dice, lunch picker, rock-paper-scissors, Pomodoro timer).
 ---
 
-# Antigravity Maid Widget Skill
+# Agent 助手 (Agent Assistant) Skill
 
-Use the `antigravity-maid-widget` MCP server tools when the user asks about or wants to play with their desktop Starcat Maid widget:
+Use the `antigravity-maid-widget` MCP server tools when the user asks about or wants to play with their desktop Agent 助手 companion (supports built-in **星喵-脆皮** and **银龙女仆** avatars):
 
 - **`get_widget_status`**: Read the live local snapshot from the running desktop widget (live weather, affection level/stats, Pomodoro state, today/weekly/last-turn local token counts, active character, and window visibility). Report missing fields honestly without inventing billing amounts.
 - **`control_widget`**: Pass `{"action": "show" | "hide" | "refresh" | "bounce" | "celebrate" | "feed" | "wander" | "laser" | "settings"}` to interact with the desktop companion.

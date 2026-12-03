@@ -2,8 +2,10 @@
   'use strict';
   window.MaidI18n?.register({
     '桌宠聊天': 'Companion chat', '输入消息': 'Message', '记忆与维护健康': 'Memory and maintenance', '发送': 'Send',
-    'Antigravity 女仆': 'Antigravity Maid',
-    'Antigravity 时间与天气气泡': 'Antigravity clock & weather bubble',
+    'Antigravity 女仆': 'Agent Assistant',
+    'Agent 助手': 'Agent Assistant',
+    'Antigravity 时间与天气气泡': 'Agent Assistant clock & weather bubble',
+    'Agent 助手 时间与天气气泡': 'Agent Assistant clock & weather bubble',
     '正在连接': 'Connecting', '时间与天气': 'Clock & Weather', '天气读取中…': 'Loading weather…', '正在获取天气…': 'Fetching weather…',
     '点击刷新天气': 'Click to refresh weather', '点击气泡刷新天气': 'Click bubble to refresh weather',
     '湿度 {n}%': 'Humidity {n}%', '体感 {t}{u}': 'Feels like {t}{u}', '风速 {w} km/h': 'Wind {w} km/h',

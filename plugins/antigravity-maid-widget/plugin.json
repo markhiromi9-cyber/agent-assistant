@@ -1,8 +1,8 @@
 {
   "name": "antigravity-maid-widget",
-  "displayName": "Antigravity Maid Widget",
-  "version": "0.7.0",
-  "description": "Control and play with your local Antigravity desktop maid widget: red laser pointer chase game, 4-frame desktop wandering, live weather & PC vitals, ambient focus white noise, quick todos, coding fortunes, RPS, dice/lunch picker, fish snacks, file eater, and Pomodoro timer.",
+  "displayName": "Agent 助手 (Agent Assistant)",
+  "version": "0.8.0",
+  "description": "Control and play with your local Agent 助手 desktop companion (Starcat Maid & Silver Dragon Maid): red laser pointer chase game, 4-frame desktop wandering, live weather & PC vitals, ambient focus white noise, quick todos, coding fortunes, RPS, dice/lunch picker, fish snacks, file eater, and Pomodoro timer.",
   "logo": "assets/logo.png",
   "suggestedPrompts": [
     "Draw today's coding fortune with my Starcat maid widget",

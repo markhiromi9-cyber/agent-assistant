@@ -22,6 +22,17 @@ const BUILT_INS = Object.freeze([
       'characters/starcat-fragile-walk-4.png',
     ],
   },
+  {
+    id: 'silver-dragon-maid',
+    name: '银龙女仆',
+    file: 'characters/silver-dragon-maid.png',
+    walkFiles: [
+      'characters/silver-dragon-maid-walk-1.png',
+      'characters/silver-dragon-maid-walk-2.png',
+      'characters/silver-dragon-maid-walk-3.png',
+      'characters/silver-dragon-maid-walk-4.png',
+    ],
+  },
 ]);
 
 function libraryError(code, message, cause) {

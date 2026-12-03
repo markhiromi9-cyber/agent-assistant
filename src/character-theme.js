@@ -73,8 +73,32 @@
     '--theme-quota-glow': '#cdc9fb',
   };
 
+  // Cool icy periwinkle-lavender & midnight gothic slate theme matching Silver Dragon Maid
+  const SILVER_DRAGON_MAID_THEME = {
+    '--theme-outline': '#4c5286',
+    '--theme-fill-start': '#ffffff',
+    '--theme-fill-end': '#f2f4ff',
+    '--theme-text': '#252842',
+    '--theme-accent': '#474e8a',
+    '--theme-muted': '#646b94',
+    '--theme-track': '#e4e8f8',
+    '--theme-progress-start': '#9da8ee',
+    '--theme-progress-end': '#4e5699',
+    '--theme-pill': '#eaedfc',
+    '--theme-pill-hover': '#dce1f8',
+    '--theme-soft': '#f8f9ff',
+    '--theme-toolbar-border': '#d4daf2',
+    '--theme-toolbar-text': '#4d548c',
+    '--theme-notice': '#232642',
+    '--theme-quota-base': '#3f4680',
+    '--theme-quota-mid': '#7984cc',
+    '--theme-quota-deep': '#2d3261',
+    '--theme-quota-glow': '#cdd4ff',
+  };
+
   const BUILT_INS = {
     'starcat-fragile': STARCAT_FRAGILE_THEME,
+    'silver-dragon-maid': SILVER_DRAGON_MAID_THEME,
   };
 
   function builtinTheme(id) {

@@ -13,21 +13,26 @@ const { desktopRoots } = require('../src/antigravity-desktop.cjs');
 
 const repoRoot = path.resolve(__dirname, '..');
 
-test('CharacterLibrary ships the built-in starcat-fragile sprite with real PNG file', () => {
+test('CharacterLibrary ships built-in starcat-fragile and silver-dragon-maid sprites with real PNG files', () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-maid-lib-'));
   const lib = new CharacterLibrary({ dataDir, assetRoot: path.join(repoRoot, 'assets') });
   assert.equal(lib.defaultId, 'starcat-fragile');
   const list = lib.list();
-  assert.equal(list.length, 1);
-  assert.equal(list[0].id, 'starcat-fragile');
-  assert.equal(list[0].builtIn, true);
-  assert.equal(list[0].available, true, 'Expected starcat-fragile asset to exist');
-  assert.throws(() => lib.remove('starcat-fragile'), { code: 'BUILTIN_CHARACTER_PROTECTED' });
+  assert.equal(list.length, 2);
+  assert.deepEqual(list.map(c => c.id), ['starcat-fragile', 'silver-dragon-maid']);
+  for (const item of list) {
+    assert.equal(item.builtIn, true);
+    assert.equal(item.available, true, `Expected ${item.id} asset to exist`);
+    assert.throws(() => lib.remove(item.id), { code: 'BUILTIN_CHARACTER_PROTECTED' });
+  }
 });
 
-test('CharacterTheme provides Starcat Fragile theme and extracts hue from pixels', () => {
+test('CharacterTheme provides built-in themes for both characters and extracts hue from pixels', () => {
   const fragile = CharacterTheme.builtinTheme('starcat-fragile');
+  const dragon = CharacterTheme.builtinTheme('silver-dragon-maid');
   assert.ok(fragile && fragile['--theme-outline'].startsWith('#'));
+  assert.ok(dragon && dragon['--theme-outline'].startsWith('#'));
+  assert.notEqual(fragile['--theme-outline'], dragon['--theme-outline']);
   // Vivid purple pixel sample
   const pixels = new Uint8ClampedArray([140, 90, 220, 255, 145, 95, 225, 255]);
   const extracted = CharacterTheme.themeFromPixels(pixels);

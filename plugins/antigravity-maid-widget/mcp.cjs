@@ -16,24 +16,25 @@ const AMBIENT_PRESETS = ['rain', 'ocean', 'fire', 'cafe', 'off'];
 const WANDER_SPEEDS = ['slow', 'cozy', 'lively'];
 const CHARACTER_NAMES = new Map([
   ['starcat-fragile', '星喵-脆皮'],
+  ['silver-dragon-maid', '银龙女仆'],
 ]);
 const MAX_BYTES = 1024 * 1024;
 const TOOLS = [
   {
     name: 'get_widget_status',
-    description: '查看正在运行的 Antigravity 女仆挂件状态、实时天气、电脑 CPU/内存监控、亲密度、待办与本地 token 用量汇总。桌面挂件须先启动。',
+    description: '查看正在运行的 Agent 助手桌面挂件状态、实时天气、电脑 CPU/内存监控、亲密度、待办与本地 token 用量汇总。桌面挂件须先启动。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    annotations: { title: '查看女仆挂件状态', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    annotations: { title: '查看 Agent 助手状态', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   {
     name: 'control_widget',
-    description: '控制本机 Antigravity 女仆挂件：show 显示、hide 隐藏、refresh 刷新、bounce 弹跳互动、celebrate 庆祝撒花、feed 投喂小鱼干、wander 切换桌面漫步、laser 切换逗猫激光笔、settings 打开设置。',
+    description: '控制本机 Agent 助手桌面挂件：show 显示、hide 隐藏、refresh 刷新、bounce 弹跳互动、celebrate 庆祝撒花、feed 投喂小鱼干、wander 切换桌面漫步、laser 切换逗猫激光笔、settings 打开设置。',
     inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ACTIONS } }, required: ['action'], additionalProperties: false },
-    annotations: { title: '控制女仆挂件', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    annotations: { title: '控制 Agent 助手挂件', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
     name: 'play_with_maid',
-    description: '与桌面星喵女仆互动娱乐：fortune 今日码农抽签、dice 掷骰子、coin 抛硬币、lunch 今天吃什么、rps 猜拳、feed 投喂小鱼干/猫薄荷、celebrate 撒花庆祝、pomodoro 番茄钟、ambient 专注白噪音、todo 添加气泡便签、wander 开启/暂停桌面漫步、laser 开启/关闭逗猫激光笔。',
+    description: '与桌面 Agent 助手互动娱乐：fortune 今日码农抽签、dice 掷骰子、coin 抛硬币、lunch 今天吃什么、rps 猜拳、feed 投喂小鱼干/猫薄荷、celebrate 撒花庆祝、pomodoro 番茄钟、ambient 专注白噪音、todo 添加气泡便签、wander 开启/暂停桌面漫步、laser 开启/关闭逗猫激光笔。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -58,7 +59,7 @@ const TOOLS = [
 
 function dataHome(env = process.env) {
   const stable = path.join(os.homedir(), '.antigravity-maid-widget');
-  return env.ANTIGRAVITY_MAID_HOME || (fs.existsSync(stable) ? stable : path.join(env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'antigravity-maid-widget'));
+  return env.AGENT_ASSISTANT_HOME || env.ANTIGRAVITY_MAID_HOME || (fs.existsSync(stable) ? stable : path.join(env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'antigravity-maid-widget'));
 }
 
 function endpoint() {

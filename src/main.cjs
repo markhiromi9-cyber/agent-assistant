@@ -21,7 +21,7 @@ const { SystemVitalsMonitor, demoVitals } = require('./system-vitals.cjs');
 const { WanderEngine } = require('./wander-engine.cjs');
 const { LaserChaseEngine } = require('./laser-chase.cjs');
 
-app.setName('antigravity-maid-widget');
+app.setName('agent-assistant');
 const demoMode = process.argv.includes('--demo');
 const root = path.join(__dirname, '..');
 const windowIcon = process.platform === 'win32' ? path.join(root, 'assets', 'app-icon.ico') : path.join(root, 'assets', 'icons', 'app-256.png');
@@ -441,14 +441,14 @@ function updateSettings(patch) {
 }
 function updateTray() {
   i18n.register?.({ '桌宠聊天': 'Companion chat' });
-  if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.setTitle(t('Antigravity 女仆 · 设置'));
+  if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.setTitle(t('Agent 助手 · 设置'));
   if (!tray) return;
-  tray.setToolTip(t('Antigravity 女仆 · 时间天气与陪伴'));
+  tray.setToolTip(t('Agent 助手 · 时间天气与陪伴'));
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: t('显示女仆 · Ctrl+Alt+M'), click: show },
+    { label: t('显示 Agent 助手 · Ctrl+Alt+M'), click: show },
     { label: t('刷新天气与状态'), click: () => refresh({ manual: true }) },
     {
-      label: t('星喵娱乐盒'),
+      label: t('趣味娱乐盒'),
       submenu: [
         { label: t('投喂小鱼干 🐟'), click: () => handleFunCommand({ mode: 'feed', snack: 'fish' }) },
         { label: t('今日码农运势 🎋'), click: () => handleFunCommand({ mode: 'fortune', reroll: false, switchPage: 'fun' }) },
@@ -698,7 +698,7 @@ function openSettings() {
   const created = new BrowserWindow({
     width: 550, height: 760, minWidth: 470, minHeight: 520,
     icon: windowIcon,
-    title: t('Antigravity 女仆 · 设置'), backgroundColor: '#f7f4ff', autoHideMenuBar: true,
+    title: t('Agent 助手 · 设置'), backgroundColor: '#f7f4ff', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   settingsWindow = created;
@@ -1283,7 +1283,7 @@ else {
       } catch {}
     }
     tray = new Tray(process.platform === 'win32' ? path.join(root, 'assets', 'app-icon.ico') : path.join(root, 'assets', 'icons', 'tray-32.png'));
-    tray.setToolTip(t('Antigravity 女仆 · 时间天气与陪伴')); tray.on('click', show); updateTray();
+    tray.setToolTip(t('Agent 助手 · 时间天气与陪伴')); tray.on('click', show); updateTray();
     screen.on('display-removed', () => resetPosition());
     globalShortcut.register('Control+Alt+M', () => widget.isVisible() ? hide() : show());
     globalShortcut.register('Control+Alt+Q', () => action('bounce'));
@@ -1381,7 +1381,7 @@ else {
         }, 2200).unref?.();
       }
     }
-  }).catch(error => { dialog.showErrorBox(t('Antigravity 女仆启动失败'), t(error.message)); app.quit(); });
+  }).catch(error => { dialog.showErrorBox(t('Agent 助手启动失败'), t(error.message)); app.quit(); });
 }
 
 app.on('window-all-closed', () => {});

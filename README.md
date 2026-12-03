@@ -1,22 +1,23 @@
-# Antigravity Maid Widget
+# Agent Assistant (Agent 助手)
 
 **English** | [简体中文](README.zh-CN.md)
 
-A lightweight, transparent desktop companion for **Google Antigravity** (Antigravity 2.0, Antigravity IDE, and Antigravity CLI), replicated 1:1 from [Feeesack/codex-maid-widget](https://github.com/Feeesack/codex-maid-widget) and featuring a bespoke **Starcat Maid (星喵女仆)** virtual avatar.
+A lightweight, transparent desktop companion for **Google Antigravity** (Antigravity 2.0, Antigravity IDE, and Antigravity CLI), replicated 1:1 from [Feeesack/codex-maid-widget](https://github.com/Feeesack/codex-maid-widget) and featuring two bespoke built-in anime avatars (**Starcat · Fragile 星喵-脆皮** & **Silver Dragon Maid 银龙女仆**), each with a custom 4-frame walking cycle and matching bubble palette.
 
-<img src="assets/icons/app-128.png" width="76" alt="Antigravity Maid Widget application icon">
+<img src="assets/icons/app-128.png" width="76" alt="Agent Assistant application icon">
 
 ## Screenshots
 
-| Live Clock & Weather | Desk Helper (CPU/RAM · Ambient · Todo) | Starcat Playground (Fortune · RPS · Pet) | Focus Pomodoro Timer |
+| Starcat · Live Clock & Weather | Silver Dragon Maid (`v0.8.0`) | Desk Helper (CPU/RAM · Ambient · Todo) | Starcat Playground (Fortune · RPS · Pet) |
 | --- | --- | --- | --- |
-| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Starcat Maid desktop widget showing live clock and weather">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="Desk Helper showing live CPU/RAM vitals, ambient focus white noise, and quick todo">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="Starcat Playground with daily coding fortune, dice, meal picker, RPS, and pet feeding">](docs/screenshots/widget-fun.png) | [<img src="docs/screenshots/widget-pomodoro.png" width="195" alt="Starcat Maid built-in Focus Pomodoro timer">](docs/screenshots/widget-pomodoro.png) |
+| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent Assistant desktop widget showing live clock and weather">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-dragon.png" width="195" alt="Silver Dragon Maid built-in avatar with icy periwinkle theme">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="Desk Helper showing live CPU/RAM vitals, ambient focus white noise, and quick todo">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="Playground with daily coding fortune, dice, meal picker, RPS, and pet feeding">](docs/screenshots/widget-fun.png) |
 
 ## Features
 
 - **1:1 Desktop Companion Experience**: Transparent floating window with continuous breathing, paired press/release bounce animations, five selectable interaction sound presets, screen-midpoint mirror flipping, bottom-corner snapping, optional bottom-corner head peeking (independent bottom/side sliders), always-on-top, click-through, live opacity & scale previews, and bilingual (**简体中文 / English**) UI.
-- **Starcat Fragile Avatar + Custom Character Library**:
-  - Built-in transparent **星喵-脆皮** (*Starcat · Fragile*) sprite with matching pastel lavender-berry bubble palette and multi-size app/tray icons.
+- **Dual Built-In Avatars + Custom Character Library (`v0.8.0`)**:
+  - **星喵-脆皮 (*Starcat · Fragile*)**: Transparent seated sprite + 4-frame transparent walk cycle + pastel lavender-berry bubble palette.
+  - **银龙女仆 (*Silver Dragon Maid*)**: Transparent chin-in-hands seated sprite + 4-frame transparent walk cycle (with dragon horns, gothic maid dress, wings & tail) + cool icy periwinkle-indigo bubble palette. Switch anytime from the tray menu or **Settings → Appearance**.
   - Supports multi-file import of custom PNG/WebP/GIF/JPG characters with automatic pixel-color theme matching.
 - **Live Clock & Weather (Zero API Key)**:
   - Real-time ticking clock (`HH:MM:SS`) with localized date and weekday right inside the default bubble.
@@ -62,8 +63,8 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 Requires **Node.js 22+** (Windows or macOS).
 
 ```bash
-git clone https://github.com/markhiromi9-cyber/antigravity-maid-widget.git
-cd antigravity-maid-widget
+git clone https://github.com/markhiromi9-cyber/agent-assistant.git
+cd agent-assistant
 npm install
 npm start
 ```

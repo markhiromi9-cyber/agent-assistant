@@ -127,15 +127,17 @@ test('settings persist autoWander and wanderSpeed; MCP exposes wander tool mode'
   }
 });
 
-test('CharacterLibrary bundles 4 transparent walk animation sprites for starcat-fragile', () => {
+test('CharacterLibrary bundles 4 transparent walk animation sprites for both built-in characters', () => {
   const { CharacterLibrary } = require('../src/character-library.cjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-walk-lib-'));
   const assetRoot = path.resolve(__dirname, '..', 'assets');
   const lib = new CharacterLibrary({ dataDir, assetRoot });
-  const starcat = lib.get('starcat-fragile');
-  assert.ok(Array.isArray(starcat.walkUrls));
-  assert.equal(starcat.walkUrls.length, 4);
-  for (let i = 1; i <= 4; i++) {
-    assert.ok(starcat.walkUrls[i - 1].endsWith(`starcat-fragile-walk-${i}.png`));
+  for (const id of ['starcat-fragile', 'silver-dragon-maid']) {
+    const ch = lib.get(id);
+    assert.ok(Array.isArray(ch.walkUrls), `${id} should have walkUrls`);
+    assert.equal(ch.walkUrls.length, 4, `${id} should have 4 walk frames`);
+    for (let i = 1; i <= 4; i++) {
+      assert.ok(ch.walkUrls[i - 1].endsWith(`${id}-walk-${i}.png`));
+    }
   }
 });

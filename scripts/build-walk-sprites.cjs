@@ -16,9 +16,16 @@ function argValue(flag, fallback) {
 }
 
 const sheetPath = argValue('--sheet', '');
+const singlePath = argValue('--single', '');
+const prefix = argValue('--prefix', 'starcat-fragile');
+const outSinglePath = argValue('--out', path.join(root, 'assets', 'characters', `${prefix}.png`));
 const previewPath = argValue('--preview', '');
-if (!sheetPath || !fs.existsSync(sheetPath)) {
-  console.error('Usage: electron scripts/build-walk-sprites.cjs --sheet <2x2-sheet-path> [--preview <out.png>]');
+const skipInnerHoles = process.argv.includes('--no-inner-holes');
+const pureWhiteHoles = process.argv.includes('--pure-white-holes');
+const inputPath = singlePath || sheetPath;
+const isSingle = Boolean(singlePath);
+if (!inputPath || !fs.existsSync(inputPath)) {
+  console.error('Usage: electron scripts/build-walk-sprites.cjs (--sheet <2x2-sheet-path> | --single <idle-path>) [--prefix <id>] [--out <png>] [--preview <out.png>] [--no-inner-holes]');
   process.exit(1);
 }
 
@@ -31,8 +38,8 @@ app.whenReady().then(async () => {
   });
   try {
     await win.loadURL('about:blank');
-    const b64 = fs.readFileSync(sheetPath).toString('base64');
-    const mime = /\.png$/i.test(sheetPath) ? 'image/png' : 'image/jpeg';
+    const b64 = fs.readFileSync(inputPath).toString('base64');
+    const mime = /\.png$/i.test(inputPath) ? 'image/png' : 'image/jpeg';
 
     const result = await win.webContents.executeJavaScript(`(async () => {
       const img = new Image();
@@ -40,13 +47,39 @@ app.whenReady().then(async () => {
       await img.decode();
 
       const sw = img.naturalWidth, sh = img.naturalHeight;
-      const halfW = Math.floor(sw / 2), halfH = Math.floor(sh / 2);
-      const quadrants = [
-        [0, 0, halfW, halfH],
-        [halfW, 0, sw - halfW, halfH],
-        [0, halfH, halfW, sh - halfH],
-        [halfW, halfH, sw - halfW, sh - halfH],
-      ];
+      let splitX = Math.floor(sw / 2), splitY = Math.floor(sh / 2);
+      if (!${isSingle}) {
+        const probe = document.createElement('canvas');
+        probe.width = sw; probe.height = sh;
+        const pctx = probe.getContext('2d', { willReadFrequently: true });
+        pctx.drawImage(img, 0, 0);
+        const pd = pctx.getImageData(0, 0, sw, sh).data;
+        let bestRowScore = -1, bestColScore = -1;
+        for (let y = Math.max(10, splitY - 36); y <= Math.min(sh - 10, splitY + 36); y++) {
+          let white = 0;
+          for (let x = 0; x < sw; x++) {
+            const p = (y * sw + x) * 4;
+            if (pd[p] >= 245 && pd[p + 1] >= 245 && pd[p + 2] >= 245) white++;
+          }
+          if (white > bestRowScore) { bestRowScore = white; splitY = y; }
+        }
+        for (let x = Math.max(10, splitX - 36); x <= Math.min(sw - 10, splitX + 36); x++) {
+          let white = 0;
+          for (let y = 0; y < sh; y++) {
+            const p = (y * sw + x) * 4;
+            if (pd[p] >= 245 && pd[p + 1] >= 245 && pd[p + 2] >= 245) white++;
+          }
+          if (white > bestColScore) { bestColScore = white; splitX = x; }
+        }
+      }
+      const quadrants = ${isSingle}
+        ? [[0, 0, sw, sh]]
+        : [
+          [0, 0, splitX, splitY],
+          [splitX, 0, sw - splitX, splitY],
+          [0, splitY, splitX, sh - splitY],
+          [splitX, splitY, sw - splitX, sh - splitY],
+        ];
 
       function keyWhiteBackground(qx, qy, qw, qh) {
         const canvas = document.createElement('canvas');
@@ -81,13 +114,14 @@ app.whenReady().then(async () => {
         }
 
         // Also remove pure-white enclosed background pockets trapped between outer hair curls,
-        // arms, dress hem, or tail — strictly excluding the central face/eye oval & cat ears so
-        // eye highlights, warm cream ear fluff, and lavender-tinted dress ruffles stay 100% intact!
+        // arms, dress hem, or tail — skipped when --no-inner-holes is passed (e.g. white-haired sprites).
+        if (!${skipInnerHoles}) {
         const visited = new Uint8Array(total);
         const isPureHoleWhite = idx => {
           const p = idx * 4;
           const r = data[p], g = data[p + 1], b = data[p + 2];
           const min = Math.min(r, g, b), max = Math.max(r, g, b);
+          if (${pureWhiteHoles}) return min >= 249 && (max - min) <= 3;
           return min >= 242 && (max - min) <= 8;
         };
         // Find rough horizontal/vertical bounds of the character first
@@ -121,14 +155,18 @@ app.whenReady().then(async () => {
             }
             const relX = (sumX / ct - cMinX) / cW;
             const relY = (sumY / ct - cMinY) / cH;
-            // Exclude face/eyes (center x 0.24..0.68, y 0.20..0.54), cat ears (y < 0.24),
-            // collar/chest cuffs (center x 0.28..0.66, y 0.52..0.72), and socks/skirt center
-            const inOuterHairBand = relY >= 0.24 && relY <= 0.72 && (relX < 0.24 || relX > 0.69);
-            const inLowerGap = relY > 0.72 && ct >= 40;
-            if (ct >= 18 && ct <= 9000 && (inOuterHairBand || inLowerGap)) {
+            // Exclude face/eyes/horns/socks/cuffs; target outer hair/wing/tail & lower hem gaps
+            const inOuterHairBand = ${pureWhiteHoles}
+              ? (relY >= 0.34 && relY <= 0.88 && (relX < 0.27 || relX > 0.68))
+              : (relY >= 0.24 && relY <= 0.72 && (relX < 0.24 || relX > 0.69));
+            const inLowerGap = ${pureWhiteHoles}
+              ? (relY > 0.78 && (relX < 0.30 || relX > 0.66) && ct >= 20)
+              : (relY > 0.72 && ct >= 40);
+            if (ct >= 18 && ct <= (${pureWhiteHoles} ? 4500 : 9000) && (inOuterHairBand || inLowerGap)) {
               for (let k = 0; k < ct; k++) bg[comp[k]] = 1;
             }
           }
+        }
         }
 
         // Feather anti-aliased bright fringe along background boundary
@@ -191,7 +229,7 @@ app.whenReady().then(async () => {
       const padSide = 16, padTop = 18, padBottom = 8;
       const rawW = Math.ceil(maxLeft + maxRight) + padSide * 2;
       const rawH = maxH + padTop + padBottom;
-      const targetMax = 760;
+      const targetMax = ${isSingle} ? 820 : 760;
       const scale = Math.max(rawW, rawH) > targetMax ? targetMax / Math.max(rawW, rawH) : 1;
       const outW = Math.round(rawW * scale);
       const outH = Math.round(rawH * scale);
@@ -204,8 +242,8 @@ app.whenReady().then(async () => {
         const dctx = dest.getContext('2d');
         dctx.imageSmoothingEnabled = true;
         dctx.imageSmoothingQuality = 'high';
-        // Subtle 3px upward passing bounce on frames 2 & 4
-        const bounceLift = (idx === 1 || idx === 3) ? 4 : 0;
+        // Subtle 4px upward passing bounce on walk frames 2 & 4
+        const bounceLift = (!${isSingle} && (idx === 1 || idx === 3)) ? 4 : 0;
         const dx = Math.round(anchorX - (it.headCenterX - it.minX) * scale);
         const dy = Math.round(anchorBottom - it.bh * scale - bounceLift);
         dctx.drawImage(it.canvas, it.minX, it.minY, it.bw, it.bh, dx, dy, Math.round(it.bw * scale), Math.round(it.bh * scale));
@@ -214,12 +252,12 @@ app.whenReady().then(async () => {
 
       // Build dark-background contact sheet preview so edge cleanliness is easy to inspect
       const preview = document.createElement('canvas');
-      preview.width = outW * 2 + 30;
-      preview.height = outH * 2 + 30;
+      preview.width = ${isSingle} ? outW + 20 : outW * 2 + 30;
+      preview.height = ${isSingle} ? outH + 20 : outH * 2 + 30;
       const pctx = preview.getContext('2d');
       pctx.fillStyle = '#1e1930';
       pctx.fillRect(0, 0, preview.width, preview.height);
-      const offsets = [[10, 10], [outW + 20, 10], [10, outH + 20], [outW + 20, outH + 20]];
+      const offsets = ${isSingle} ? [[10, 10]] : [[10, 10], [outW + 20, 10], [10, outH + 20], [outW + 20, outH + 20]];
       frames.forEach((f, i) => pctx.drawImage(f.dest, offsets[i][0], offsets[i][1]));
 
       return {
@@ -231,15 +269,21 @@ app.whenReady().then(async () => {
 
     const outDir = path.join(root, 'assets', 'characters');
     fs.mkdirSync(outDir, { recursive: true });
-    result.frames.forEach((pngB64, idx) => {
-      const outFile = path.join(outDir, `starcat-fragile-walk-${idx + 1}.png`);
-      fs.writeFileSync(outFile, Buffer.from(pngB64, 'base64'));
-    });
+    if (isSingle) {
+      fs.mkdirSync(path.dirname(outSinglePath), { recursive: true });
+      fs.writeFileSync(outSinglePath, Buffer.from(result.frames[0], 'base64'));
+      console.log(`Built single transparent sprite (${result.outW}x${result.outH}) -> ${outSinglePath}`);
+    } else {
+      result.frames.forEach((pngB64, idx) => {
+        const outFile = path.join(outDir, `${prefix}-walk-${idx + 1}.png`);
+        fs.writeFileSync(outFile, Buffer.from(pngB64, 'base64'));
+      });
+      console.log(`Built 4 aligned walk sprites (${result.outW}x${result.outH}) for ${prefix} in ${outDir}`);
+    }
     if (previewPath) {
       fs.mkdirSync(path.dirname(previewPath), { recursive: true });
       fs.writeFileSync(previewPath, Buffer.from(result.preview, 'base64'));
     }
-    console.log(`Built 4 aligned walk sprites (${result.outW}x${result.outH}) in ${outDir}`);
   } finally {
     win.destroy();
   }

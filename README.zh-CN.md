@@ -1,22 +1,23 @@
-# Antigravity 女仆桌面挂件（Antigravity Maid Widget）
+# Agent 助手（Agent Assistant）
 
 [English](README.md) | **简体中文**
 
-为 **Google Antigravity**（Antigravity 2.0 桌面端 / Antigravity IDE / Antigravity CLI）打造的透明悬浮桌面陪伴挂件，1:1 复刻自 [Feeesack/codex-maid-widget](https://github.com/Feeesack/codex-maid-widget)，并定制了全新的**星喵女仆**虚拟形象与原生 Antigravity 插件（MCP + Lifecycle Hooks）。
+为 **Google Antigravity**（Antigravity 2.0 桌面端 / Antigravity IDE / Antigravity CLI）打造的透明悬浮桌面陪伴挂件，1:1 复刻自 [Feeesack/codex-maid-widget](https://github.com/Feeesack/codex-maid-widget)，内置两套专属高清虚拟形象（**星喵-脆皮** & **银龙女仆**，均适配专属 4 帧走路动画与配色主题）以及原生 Antigravity 插件（MCP + Lifecycle Hooks）。
 
-<img src="assets/icons/app-128.png" width="76" alt="Antigravity 女仆应用图标">
+<img src="assets/icons/app-128.png" width="76" alt="Agent 助手应用图标">
 
 ## 界面预览
 
-| 实时时间与天气 | 桌面小助手（监控 · 白噪音 · 便签） | 星喵游乐场（运势 · 猜拳 · 投喂） | 专注番茄钟 |
+| 星喵 · 实时时间与天气 | 银龙女仆（`v0.8.0` 新增） | 桌面小助手（监控 · 白噪音 · 便签） | 游乐场（运势 · 猜拳 · 投喂 · 激光笔） |
 | --- | --- | --- | --- |
-| [<img src="docs/screenshots/widget-weather.png" width="195" alt="星喵女仆时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="桌面小助手：实时 CPU 内存监控、白噪音电台与极速便签">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="星喵游乐场：今日运势、骰子、今天吃什么、猜拳与投喂">](docs/screenshots/widget-fun.png) | [<img src="docs/screenshots/widget-pomodoro.png" width="195" alt="星喵专注番茄钟气泡">](docs/screenshots/widget-pomodoro.png) |
+| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent 助手时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-dragon.png" width="195" alt="银龙女仆内置形象与冰紫星蓝气泡配色">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="桌面小助手：实时 CPU 内存监控、白噪音电台与极速便签">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="游乐场：今日运势、骰子、今天吃什么、猜拳与投喂">](docs/screenshots/widget-fun.png) |
 
 ## 核心功能
 
 - **1:1 复刻桌宠交互体验**：透明悬浮、持续呼吸动效、按下/抬起分离弹跳与 5 种音效、跨屏中线自动镜像翻转、底角吸附、底角藏入只露头部（底边/侧边深度独立可调）、始终置顶、鼠标穿透、大小/不透明度实时拖动预览、简体中文 / English 双语界面。
-- **专属「星喵-脆皮」形象 + 自定义形象库**：
-  - 内置专属去背透明底 **星喵-脆皮** 形象与配套圆角应用图标、莓果星光气泡配色。
+- **双内置专属形象 + 自定义形象库（`v0.8.0` 新增）**：
+  - **星喵-脆皮**：高清透明坐姿 + 专属 4 帧站立迈步动画 + 莓果星光气泡配色。
+  - **银龙女仆**：高清透明托腮坐姿 + 专属 4 帧站立迈步动画（保留白银长发、龙角、哥特女仆装、小龙翼与龙尾细节）+ 冰紫星蓝气泡配色；可在系统托盘或「设置 → 外观设置 → 形象库」一键切换。
   - 支持多选导入本地 PNG / WebP / GIF / JPG 形象，重命名与删除，并自动提取主色调匹配气泡配色。
 - **实时时间与天气（免 API 密钥）**：
   - 气泡首页默认展示秒级跳动时钟（`HH:MM:SS`）、日期星期与实时天气卡片。
@@ -59,8 +60,8 @@
 需要 **Node.js 22+**。
 
 ```bash
-git clone https://github.com/markhiromi9-cyber/antigravity-maid-widget.git
-cd antigravity-maid-widget
+git clone https://github.com/markhiromi9-cyber/agent-assistant.git
+cd agent-assistant
 npm install
 npm start
 ```

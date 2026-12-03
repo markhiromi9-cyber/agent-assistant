@@ -9,7 +9,7 @@ function statIfPresent(io, file) {
 }
 
 function prepareDataHome({ env = process.env, home = os.homedir(), legacyDir, fs: io = fs } = {}) {
-  const explicit = env.ANTIGRAVITY_MAID_HOME;
+  const explicit = env.AGENT_ASSISTANT_HOME || env.ANTIGRAVITY_MAID_HOME;
   if (explicit !== undefined && explicit !== '') {
     if (typeof explicit !== 'string' || explicit.includes('\0')) throw new TypeError('Invalid ANTIGRAVITY_MAID_HOME');
     return path.resolve(explicit);
