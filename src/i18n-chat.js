@@ -1,6 +1,7 @@
 (function () {
   'use strict';
-  const dictionary = {
+  const dictionary = { 'Codex 已连接 · 模型列表已更新':'Codex connected · Model list updated',
+    '请在聊天设置中选择当前可用的模型。':'Select an available model in chat settings.',
     "最近聊天消息":"Recent messages",
     "和我聊聊…":"Talk to me…",
     "展开输入框":"Expand composer",

@@ -613,7 +613,7 @@ function render(value) {
   $('error').textContent=t(value.snapshot.error||''); $('error').hidden=!value.snapshot.error;
   $('data-detail').textContent=t('时间与天气实时显示，本地对话用量同步自 Antigravity 与 Codex 日志；无需填写 API 密钥。');
   $('demo-note').textContent=value.demo?t('· 当前为演示模式'):'';
-  $('autostart-note').textContent=t(value.followError || (value.followSupported === false ? 'Windows 可携版支持自动跟随，演示或源码模式不修改系统启动项。' : '打开客户端时启动，退出客户端后自动退出；启动助手在后台等待下次打开。'));
+  $('autostart-note').textContent=t(value.followError || (value.followSupported === false ? 'Windows 可携版支持自动跟随，演示或源码模式不修改系统启动项。' : '打开任一客户端时启动，两者都退出后关闭。'));
   renderWeatherSettings(value.settings, value.weather);
   renderCodexSettings(value);
   renderChatApiKey(value.settings);

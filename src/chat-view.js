@@ -19,6 +19,7 @@
     if (state.connecting||state.connection?.state==='connecting') return t('正在连接聊天服务，请稍候…');
     if (state.error) return state.error.message || String(state.error);
     if (!state.ready) {
+      if (state.missing?.includes('selected-model-unavailable')) return t('请在聊天设置中选择当前可用的模型。');
       const reason = state.connection?.reason || state.reason;
       const details = {
         CHAT_BACKEND_UNCONFIGURED: '请在「设置 → 聊天设置」填入 Gemini API Key，或安装 Antigravity CLI (agy)。',
@@ -145,7 +146,7 @@
     }
     model.addEventListener('change',()=>{dirty=true;revision++;const previous=effort.value;draw();const actual=models.find(item=>(item.id||item.model)===model.value),levels=(actual?.reasoningEfforts||actual?.supportedReasoningEfforts||[]).map(item=>typeof item==='string'?item:item.reasoningEffort);if(!levels.includes(previous)){effort.value=levels.includes('medium')?'medium':levels[0]||previous;}draw();draft();});
     effort.addEventListener('change',()=>{dirty=true;revision++;draw();draft();});
-    async function load(){busy=true;draw();status.textContent=t('正在读取可用模型…');try{const value=await maid.listChatModels();models=value.models||[];const b=value.backend;status.textContent=b?.mode==='gemini-api'?t('已就绪（Gemini API）· 模型列表已更新'):b?.mode==='agy-cli'?t('已就绪（Antigravity CLI）· 模型列表已更新'):t('模型列表已更新；填入 Gemini API Key 或安装 agy CLI 后即可直接对话。');}catch(error){status.textContent=error.message||t('模型列表暂不可用，请重试。');}finally{busy=false;draw();}}
+    async function load(){busy=true;draw();status.textContent=t('正在读取可用模型…');try{const value=await maid.listChatModels();models=value.models||[];const b=value.backend;status.textContent=b?.codexCliFound?t('Codex 已连接 · 模型列表已更新'):b?.mode==='gemini-api'?t('已就绪（Gemini API）· 模型列表已更新'):b?.mode==='agy-cli'?t('已就绪（Antigravity CLI）· 模型列表已更新'):t('模型列表已更新；填入 Gemini API Key 或安装 agy CLI 后即可直接对话。');}catch(error){status.textContent=error.message||t('模型列表暂不可用，请重试。');}finally{busy=false;draw();}}
     refresh.addEventListener('click',()=>void load());
     save.addEventListener('click',async()=>{if(save.disabled)return;const at=revision,selection={model:model.value,reasoningEffort:effort.value};busy=true;draw();try{const value=await maid.configureChat(selection);settings={chatModel:selection.model,chatReasoningEffort:selection.reasoningEffort};if(at===revision){dirty=false;void maid.setChatDraft?.({scope:'model',text:''}).catch(()=>{});}status.textContent=t('已保存，从下一次请求生效。');onSaved(value);}catch(error){status.textContent=error.message||t('保存失败，草稿和旧版本已保留。');}finally{busy=false;draw();}});
     return{render(value){settings={...settings,...value};draw();},load};

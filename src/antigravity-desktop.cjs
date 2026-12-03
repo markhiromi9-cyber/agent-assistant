@@ -21,7 +21,7 @@ function desktopRoots(processes) {
   if (!Array.isArray(processes)) throw new TypeError('Invalid desktop inventory');
   if (processes.some(item => !item || typeof item.officialDesktop !== 'boolean')) throw new TypeError('Unverified desktop inventory');
   const candidates = processes.filter(item => item && Number.isInteger(item.pid) && item.pid > 0 && Number.isInteger(item.parentPid) &&
-    /^(antigravity|antigravity ide)\.exe$/i.test(item.name || path.win32.basename(item.path || '')) && item.officialDesktop);
+    /^(antigravity|antigravity ide|chatgpt|codex)\.exe$/i.test(item.name || path.win32.basename(item.path || '')) && item.officialDesktop);
   const ids = new Set(candidates.map(item => item.pid));
   return candidates.filter(item => !ids.has(item.parentPid)).map(item => ({
     pid: item.pid, parentPid: item.parentPid, path: item.path, sessionId: item.sessionId, officialDesktop: true,

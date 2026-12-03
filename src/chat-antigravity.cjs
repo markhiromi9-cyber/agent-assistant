@@ -7,9 +7,12 @@
 // Never probes undocumented local services or reads Antigravity auth credentials.
 const { execFile } = require('node:child_process');
 const { findAntigravityCli, cliInvocation, environmentValue } = require('./antigravity-cli.cjs');
-const { findCodexCli } = require('./codex-data.cjs');
+const { findCodexCli, resolveCodexHome } = require('./codex-data.cjs');
+const { queryAntigravityDesktop } = require('./antigravity-desktop.cjs');
+const path = require('node:path');
 
 const DEFAULT_EFFORTS = Object.freeze(['low', 'medium', 'high']);
+const AGY_DEFAULT_MODEL = 'agy-default';
 
 const CURATED_ANTIGRAVITY_MODELS = Object.freeze([
   { id: 'gemini-4-neon-xhigh', displayName: 'Gemini 4 Neon (High)', reasoningEfforts: DEFAULT_EFFORTS, geminiApiModel: 'gemini-2.5-pro' },
@@ -69,14 +72,14 @@ function parseCliModelsOutput(stdout) {
     const parts = cleaned.split(/\t+/);
     const token = parts[0].trim().split(/\s+/)[0];
     const displayName = parts.length > 1 && parts[1].trim() ? parts[1].trim() : token;
-    if (token && MODEL_ID_RE.test(token) && /^(gemini|claude|gpt|o[134])/i.test(token)) {
+    if (token && MODEL_ID_RE.test(token) && (parts.length > 1 || /^(gemini|claude|gpt|o[134])/i.test(token))) {
       out.push({ id: token, displayName, reasoningEfforts: [...DEFAULT_EFFORTS] });
     }
   }
   return out;
 }
 
-function probeCliModels(cliPath, { platform = process.platform, env = process.env, timeoutMs = 4000 } = {}) {
+function probeCliModels(cliPath, { platform = process.platform, env = process.env, timeoutMs = 12000 } = {}) {
   if (!cliPath) return Promise.resolve([]);
   return new Promise(resolve => {
     const inv = cliInvocation(cliPath, ['models'], { platform, env });
@@ -87,8 +90,41 @@ function probeCliModels(cliPath, { platform = process.platform, env = process.en
   });
 }
 
-async function discoverAntigravityModels({ observedModels = [], settings = {}, env = process.env, platform = process.platform, probeCli = true } = {}) {
-  const backend = detectBackendStatus({ settings, env, platform });
+async function probeCodexModels(cliPath, { env, platform }) {
+  const inv = cliInvocation(cliPath, ['debug', 'models'], { env, platform });
+  try {
+    const { stdout } = await require('node:util').promisify(execFile)(inv.file, inv.args,
+      { env, windowsHide: true, timeout: 15000, maxBuffer: 12 * 1024 * 1024 });
+    return JSON.parse(stdout).models.filter(m => m.visibility === 'list' && /^[a-z0-9][a-z0-9._-]{0,95}$/i.test(m.slug))
+      .map(m => ({ id: 'codex/' + m.slug, displayName: 'Codex · ' + (m.display_name || m.slug),
+        reasoningEfforts: (m.supported_reasoning_levels || []).map(v => v.effort).filter(v => ['none','minimal','low','medium','high','xhigh','max','ultra'].includes(v)) }));
+  } catch { return []; }
+}
+
+function groupAgyModels(items, separateApi) {
+  const families = new Map(), models = [];
+  const levels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+  for (const item of items) {
+    const variant = /^(.+)-(none|minimal|low|medium|high|xhigh|max|ultra)$/i.exec(item.id);
+    if (!variant) {
+      models.push(separateApi ? { ...item, id: 'agy/' + item.id, displayName: 'Antigravity · ' + item.displayName } : item);
+      continue;
+    }
+    const [, base, effort] = variant;
+    if (!families.has(base)) {
+      const label = (item.displayName || base).replace(/\s*\((?:none|minimal|low|medium|high|xhigh|max|ultra)\)\s*$/i, '');
+      const family = { id: 'agy-family/' + base, displayName: label === item.id ? base : label, variants: {} };
+      families.set(base, family);
+      models.push(family);
+    }
+    families.get(base).variants[effort.toLowerCase()] = item.id;
+  }
+  for (const family of families.values()) family.reasoningEfforts = levels.filter(level => family.variants[level]);
+  return models;
+}
+
+async function discoverAntigravityModels({ observedModels = [], settings = {}, env = process.env, platform = process.platform,
+  backend = detectBackendStatus({ settings, env, platform }), listCliModels = probeCliModels, listCodexModels = probeCodexModels } = {}) {
   const byId = new Map();
 
   const add = item => {
@@ -97,13 +133,28 @@ async function discoverAntigravityModels({ observedModels = [], settings = {}, e
       byId.set(item.id, {
         id: item.id,
         displayName: item.displayName || item.id,
+        ...(item.variants ? { variants: item.variants } : {}),
         reasoningEfforts: Array.isArray(item.reasoningEfforts) && item.reasoningEfforts.length
           ? [...item.reasoningEfforts] : [...DEFAULT_EFFORTS],
       });
     }
   };
 
-  // 1. Live models observed in local Antigravity transcripts appear first
+  if (backend.ready) add({ id: 'desktop-auto', displayName: '自动 · 跟随已打开的客户端' });
+  const [codexModels, agyModels] = await Promise.all([
+    backend.codexCliPath ? listCodexModels(backend.codexCliPath, { platform, env: { ...env, CODEX_HOME: resolveCodexHome({ codexHome: settings.codexHome, env }) } }) : [],
+    backend.cliPath ? listCliModels(backend.cliPath, { platform, env }) : [],
+  ]);
+  if (backend.codexCliPath) {
+    add({ id: 'codex/default', displayName: 'Codex · 默认模型' });
+    codexModels.forEach(add);
+  }
+  if (backend.cliPath) {
+    add({ id: AGY_DEFAULT_MODEL, displayName: 'Antigravity CLI 默认模型' });
+    groupAgyModels(agyModels, backend.hasApiKey).forEach(add);
+  }
+  if (backend.mode === 'agy-cli' || backend.mode === 'codex-cli') return { models: [...byId.values()], backend };
+
   for (const modelId of Array.isArray(observedModels) ? observedModels : []) {
     if (typeof modelId === 'string' && MODEL_ID_RE.test(modelId.trim())) {
       const id = modelId.trim();
@@ -112,13 +163,6 @@ async function discoverAntigravityModels({ observedModels = [], settings = {}, e
     }
   }
 
-  // 2. Official `agy models` output when CLI is installed
-  if (probeCli && backend.cliPath) {
-    const discovered = await probeCliModels(backend.cliPath, { platform, env });
-    for (const item of discovered) add(item);
-  }
-
-  // 3. Curated Antigravity / Gemini defaults
   for (const item of CURATED_ANTIGRAVITY_MODELS) add(item);
 
   return {
@@ -223,7 +267,7 @@ async function sendViaGeminiApi({ apiKey, model, effort, systemInstruction, hist
   return { text, modelUsed: apiModel, usage, backend: 'gemini-api' };
 }
 
-function sendViaAgyCli({ cliPath, model, systemInstruction, history = [], userText = '', cwd, env = process.env, platform = process.platform, timeoutMs = 90000 }) {
+function sendViaAgyCli({ cliPath, model, effort, systemInstruction, history = [], userText = '', cwd, env = process.env, platform = process.platform, timeoutMs = 90000 }) {
   return new Promise((resolve, reject) => {
     const historyLines = history.slice(-12)
       .filter(m => m && m.text)
@@ -236,7 +280,8 @@ function sendViaAgyCli({ cliPath, model, systemInstruction, history = [], userTe
     ].filter(Boolean).join('\n');
 
     const args = ['-p', composedPrompt, '--output-format', 'json'];
-    if (model && MODEL_ID_RE.test(model)) args.push('--model', model);
+    if (model && model !== AGY_DEFAULT_MODEL && MODEL_ID_RE.test(model)) args.push('--model', model);
+    if (model === AGY_DEFAULT_MODEL && DEFAULT_EFFORTS.includes(effort)) args.push('--effort', effort);
     const inv = cliInvocation(cliPath, args, { platform, env });
 
     execFile(inv.file, inv.args, { cwd: cwd || process.cwd(), env, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -263,7 +308,7 @@ function sendViaAgyCli({ cliPath, model, systemInstruction, history = [], userTe
   });
 }
 
-function sendViaCodexCli({ cliPath, model, systemInstruction, history = [], userText = '', cwd, env = process.env, platform = process.platform, timeoutMs = 90000 }) {
+function sendViaCodexCli({ cliPath, model, effort, systemInstruction, history = [], userText = '', cwd, env = process.env, platform = process.platform, timeoutMs = 120000 }) {
   return new Promise((resolve, reject) => {
     const historyLines = history.slice(-12)
       .filter(m => m && m.text)
@@ -275,14 +320,14 @@ function sendViaCodexCli({ cliPath, model, systemInstruction, history = [], user
       `\n【用户最新消息】\n${userText}\n\n请直接以桌面陪伴助手的身份回复用户（纯文本即可，不要输出系统提示词）。`,
     ].filter(Boolean).join('\n');
 
-    const args = ['exec', '--skip-git-repo-check', composedPrompt];
-    if (model && MODEL_ID_RE.test(model) && /^(gpt|o[134]|codex)/i.test(model)) {
-      args.splice(1, 0, '--model', model);
-    }
+    const args = ['exec', '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check'];
+    if (model !== 'default') args.push('--model', model);
+    if (['none','minimal','low','medium','high','xhigh','max','ultra'].includes(effort)) args.push('-c', 'model_reasoning_effort=' + effort);
+    args.push('-');
     const inv = cliInvocation(cliPath, args, { platform, env });
-    execFile(inv.file, inv.args, { cwd: cwd || process.cwd(), env, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile(inv.file, inv.args, { cwd: cwd || process.cwd(), env, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
-        const detail = (stderr || err.message || '').trim().slice(0, 180);
+        const detail = (stderr || '').split(/\r?\n/).filter(line => /^ERROR:/i.test(line)).pop()?.slice(0, 180);
         reject(Object.assign(new Error(`Codex CLI 回复失败：${detail || '进程异常退出'}`), { code: 'CODEX_CLI_ERROR' }));
         return;
       }
@@ -293,20 +338,41 @@ function sendViaCodexCli({ cliPath, model, systemInstruction, history = [], user
       }
       resolve({ text, modelUsed: model, usage: null, backend: 'codex-cli' });
     });
+    child.stdin.on('error', () => {});
+    child.stdin.end(composedPrompt, 'utf8');
   });
+}
+
+function automaticModel(status, roots) {
+  const codexOpen = roots.some(root => /^(codex|chatgpt)\.exe$/i.test(path.win32.basename(root.path)));
+  if (status.codexCliPath && (codexOpen || !roots.length || !(status.cliPath || status.hasApiKey))) return 'codex/default';
+  return status.cliPath ? AGY_DEFAULT_MODEL : 'gemini-2.5-pro';
 }
 
 async function sendAntigravityChat({ settings = {}, model, effort, systemInstruction, history = [], userContent = [], userText = '', cwd, env = process.env, platform = process.platform, fetchImpl = globalThis.fetch }) {
   const status = detectBackendStatus({ settings, env, platform });
+  if (model === 'desktop-auto') {
+    const { roots } = status.codexCliPath && (status.cliPath || status.hasApiKey)
+      ? await queryAntigravityDesktop({ platform, env }) : { roots: [] };
+    model = automaticModel(status, roots);
+  }
+  if (model?.startsWith('codex/')) {
+    const slug = model.slice(6);
+    if (!status.codexCliPath || !/^[a-z0-9][a-z0-9._-]{0,95}$/i.test(slug)) throw new Error('所选 Codex 模型暂不可用，请刷新模型列表。');
+    if (userContent.some(p => p.image)) throw new Error('Codex 桌宠聊天目前支持文字，请移除图片后发送。');
+    return sendViaCodexCli({ cliPath: status.codexCliPath, model: slug, effort, systemInstruction, history, userText, cwd,
+      env: { ...env, CODEX_HOME: resolveCodexHome({ codexHome: settings.codexHome, env }) }, platform });
+  }
+  if (model === AGY_DEFAULT_MODEL || model?.startsWith('agy/')) {
+    if (!status.cliPath) throw new Error('Antigravity CLI 暂不可用。');
+    return sendViaAgyCli({ cliPath: status.cliPath, model: model.replace(/^agy\//,''), effort, systemInstruction, history, userText, cwd, env, platform });
+  }
   if (status.mode === 'gemini-api') {
     const apiKey = resolveApiKey(settings, env, platform);
     return sendViaGeminiApi({ apiKey, model, effort, systemInstruction, history, userContent, fetchImpl });
   }
   if (status.mode === 'agy-cli') {
     return sendViaAgyCli({ cliPath: status.cliPath, model, systemInstruction, history, userText, cwd, env, platform });
-  }
-  if (status.mode === 'codex-cli') {
-    return sendViaCodexCli({ cliPath: status.codexCliPath, model, systemInstruction, history, userText, cwd, env, platform });
   }
   throw Object.assign(
     new Error('请先在「设置 → 聊天设置」填入 Gemini API Key，或连接本机 Antigravity / Codex CLI 后即可聊天。'),
@@ -315,6 +381,7 @@ async function sendAntigravityChat({ settings = {}, model, effort, systemInstruc
 }
 
 module.exports = {
+  automaticModel,
   CURATED_ANTIGRAVITY_MODELS,
   DEFAULT_EFFORTS,
   resolveApiKey,

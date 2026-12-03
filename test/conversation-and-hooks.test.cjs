@@ -85,10 +85,10 @@ test('MCP server protocol responds cleanly and redacts secrets / custom labels',
   assert.equal(scrubbed.today.tokens, 1234);
 });
 
-test('ChatService listModels and configure succeed without agy CLI installed', async () => {
+test('ChatService lists and configures a Gemini API model without probing agy', async () => {
   const { ChatService } = require('../src/chat-service.cjs');
   const dataDir = makeTempDir('ag-chat-models-');
-  let saved = { chatModel: 'gemini-4-neon-xhigh', chatReasoningEffort: 'medium', chatApiKey: '' };
+  let saved = { chatModel: 'gemini-4-neon-xhigh', chatReasoningEffort: 'medium', chatApiKey: 'test-key' };
   const service = new ChatService({
     dataDir,
     autoConnect: false,
@@ -106,4 +106,28 @@ test('ChatService listModels and configure succeed without agy CLI installed', a
   assert.equal(saved.chatModel, 'gemini-2.5-pro');
   assert.equal(saved.chatReasoningEffort, 'high');
   service.close();
+});
+
+test('agy offers its own catalog and keeps the CLI default when the list is unavailable', async () => {
+  const { discoverAntigravityModels, parseCliModelsOutput } = require('../src/chat-antigravity.cjs');
+  const backend = { mode: 'agy-cli', cliPath: 'agy' };
+  const options = { backend, observedModels: ['old-model', 'gemini-2.5-pro'] };
+  const listCliModels = async () => parseCliModelsOutput('Fetching available models...\ncustom-chat\tCustom Chat\ngemini-4-neon-high\tGemini 4 Neon (High)');
+  const listed = await discoverAntigravityModels({ ...options, listCliModels });
+  assert.deepEqual(listed.models.map(item => item.id), ['agy-default', 'custom-chat', 'agy-family/gemini-4-neon']);
+  assert.equal(listed.models[2].displayName, 'Gemini 4 Neon');
+  assert.deepEqual(listed.models[2].reasoningEfforts, ['high']);
+  assert.equal(listed.models[2].variants.high, 'gemini-4-neon-high');
+  const offline = await discoverAntigravityModels({ ...options, listCliModels: async () => [] });
+  assert.deepEqual(offline.models.map(item => item.id), ['agy-default']);
+});
+
+test('auto follows either desktop, prefers Codex when both are open and respects disabled Codex', () => {
+  const { automaticModel } = require('../src/chat-antigravity.cjs');
+  const both = { cliPath: 'agy', codexCliPath: 'codex' };
+  const agy = { path: 'Antigravity.exe' }, codex = { path: 'ChatGPT.exe' };
+  assert.equal(automaticModel(both, [agy]), 'agy-default');
+  assert.equal(automaticModel(both, [codex]), 'codex/default');
+  assert.equal(automaticModel(both, [agy, codex]), 'codex/default');
+  assert.equal(automaticModel({ cliPath: 'agy' }, [codex]), 'agy-default');
 });

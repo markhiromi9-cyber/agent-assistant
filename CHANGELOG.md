@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 — 2026-12-03
+
+- Chat with models from the local Codex or Antigravity CLI. Automatic mode follows the open desktop client and prefers Codex when both are open.
+- Choose an Antigravity model once and set its reasoning effort separately. Existing saved variants retain their effective effort after upgrading.
+
 ## 0.1.0 — 2026-12-01
 
 - Initial 1:1 port of `codex-maid-widget` to **Google Antigravity** (`antigravity-maid-widget`).

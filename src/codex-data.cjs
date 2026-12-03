@@ -52,15 +52,27 @@ function resolveCodexHome({ codexHome = '', env = process.env, home = os.homedir
   return path.join(home, '.codex');
 }
 
+let desktopCliCache;
+function packagedCodexCli() {
+  if (desktopCliCache && Date.now() < desktopCliCache.expires) return desktopCliCache.path;
+  let file = '';
+  try {
+    const location = require('node:child_process').execFileSync(require('./windows-system.cjs').powershellExecutable(process.env),
+      ['-NoProfile', '-NonInteractive', '-Command', '(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation'],
+      { windowsHide: true, encoding: 'utf8', timeout: 5000 }).trim();
+    if (location) file = path.join(location, 'app', 'resources', 'codex.exe');
+  } catch {}
+  desktopCliCache = { path: file, expires: Date.now() + 300000 };
+  return file;
+}
 function findCodexCli({ codexHome = '', env = process.env, home = os.homedir(), platform = process.platform } = {}) {
   const dir = resolveCodexHome({ codexHome, env, home });
   const exeName = platform === 'win32' ? 'codex.exe' : 'codex';
   const candidates = [
-    path.join(dir, 'plugins', '.plugin-appserver', exeName),
+    env.CODEX_APP_RUNTIME_CLI_PATH,
     ...(platform === 'win32'
       ? [
-          path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm', 'codex.cmd'),
-          path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Programs', 'Codex', 'Codex.exe'),
+          packagedCodexCli(),
         ]
       : ['/usr/local/bin/codex', '/opt/homebrew/bin/codex']),
   ];
@@ -70,10 +82,13 @@ function findCodexCli({ codexHome = '', env = process.env, home = os.homedir(), 
     if (platform === 'win32') candidates.push(path.join(part, 'codex.cmd'));
   }
   for (const candidate of candidates) {
+    if (!candidate) continue;
     try {
       if (fs.statSync(candidate).isFile()) return candidate;
     } catch {}
   }
+  const bundled = path.join(dir, 'plugins', '.plugin-appserver', exeName);
+  try { if (fs.statSync(bundled).isFile()) return bundled; } catch {}
   return null;
 }
 

@@ -48,7 +48,7 @@
   $('messages-latest').addEventListener('click',()=>{pageOffset=null;if(state)render(state);});
   function render(value){
     state=value;if(!value)return;
-    if(value.ready&&!modelsLoaded){modelsLoaded=true;void modelControls?.load();}
+    if(value.connection?.state==='ready'&&!modelsLoaded){modelsLoaded=true;void modelControls?.load();}
     const connecting=value.connecting||value.connection?.state==='connecting',checking=reconciling||value.reconciling===true;
     $('connection-label').textContent=t(connecting?'正在连接':value.ready?'可以聊天':'需要处理');
     $('manager-send').disabled=sending||checking||!value.ready||value.generating||value.unknownExecution;

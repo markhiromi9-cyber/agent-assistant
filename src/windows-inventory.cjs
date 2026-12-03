@@ -65,7 +65,9 @@ public static class MaidWindowsInventory {
             if (!Process32FirstW(snapshot, ref entry)) throw new Win32Exception();
             do {
                 if (!string.Equals(entry.Name, "Antigravity.exe", StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(entry.Name, "Antigravity IDE.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                    !string.Equals(entry.Name, "Antigravity IDE.exe", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(entry.Name, "ChatGPT.exe", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(entry.Name, "Codex.exe", StringComparison.OrdinalIgnoreCase)) continue;
                 uint session;
                 if (!ProcessIdToSessionId(entry.Id, out session)) throw new Win32Exception();
                 if (session != ownSession) continue;
@@ -83,6 +85,9 @@ public static class MaidWindowsInventory {
                     var family = PackageFamily(process);
                     bool officialDesktop = MaidAntigravityIdentity.IsOfficialDesktop(path.ToString(), family,
                         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+                    if (string.Equals(family, "OpenAI.Codex_2p2nqsd0c76g0", StringComparison.OrdinalIgnoreCase) &&
+                        (path.ToString().EndsWith(@"\app\ChatGPT.exe", StringComparison.OrdinalIgnoreCase) ||
+                         path.ToString().EndsWith(@"\app\Codex.exe", StringComparison.OrdinalIgnoreCase))) officialDesktop = true;
                     items.Add(new Dictionary<string, object> {
                         { "pid", (int)entry.Id }, { "parentPid", (int)entry.Parent },
                         { "name", entry.Name }, { "path", path.ToString() }, { "sessionId", (int)session },

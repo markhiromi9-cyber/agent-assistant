@@ -512,7 +512,7 @@ function updateSettings(patch) {
   if (Object.hasOwn(safe, 'clipboardHistory') && safe.clipboardHistory === false && clipboardManager) {
     clipboardManager.clear({ includePinned: true });
   }
-  if (Object.hasOwn(safe, 'chatApiKey') && chatService) {
+  if (['chatApiKey','codexEnabled','codexHome'].some(key => Object.hasOwn(safe, key)) && chatService) {
     void chatService.listModels().catch(() => {});
   }
   return state();

@@ -2,6 +2,8 @@
 
 [English](README.md) | **简体中文**
 
+在「设置 → 聊天设置」选择 Codex 或 Antigravity 模型，再单独选择推理强度。「自动」会跟随打开的客户端，两者同时打开时优先使用 Codex。[下载最新版 Windows 挂件与插件](https://github.com/markhiromi9-cyber/agent-assistant/releases/latest)
+
 为 **Google Antigravity**（Antigravity 2.0 桌面端 / Antigravity IDE / Antigravity CLI）打造的透明悬浮桌面陪伴挂件，1:1 复刻自 [Feeesack/codex-maid-widget](https://github.com/Feeesack/codex-maid-widget)，内置两套专属高清虚拟形象（**星喵-脆皮** & **银龙女仆**，均适配专属 4 帧走路动画与配色主题）以及原生 Antigravity 插件（MCP + Lifecycle Hooks）。
 
 <img src="assets/icons/app-128.png" width="76" alt="Agent 助手应用图标">

@@ -2,6 +2,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+Choose a Codex or Antigravity model in Chat Settings, then select its reasoning effort. Automatic mode follows the open client and prefers Codex when both are open. [Download the latest Windows app and plugin](https://github.com/markhiromi9-cyber/agent-assistant/releases/latest)
+
 A lightweight, transparent desktop companion for **Google Antigravity** (Antigravity 2.0, Antigravity IDE, and Antigravity CLI), replicated 1:1 from [Feeesack/codex-maid-widget](https://github.com/Feeesack/codex-maid-widget) and featuring two bespoke built-in anime avatars (**Starcat · Fragile 星喵-脆皮** & **Silver Dragon Maid 银龙女仆**), each with a custom 4-frame walking cycle and matching bubble palette.
 
 <img src="assets/icons/app-128.png" width="76" alt="Agent Assistant application icon">

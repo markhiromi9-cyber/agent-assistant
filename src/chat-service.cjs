@@ -551,14 +551,7 @@ class ChatService extends EventEmitter {
   async _ensureConnected() {
     if (this.closed) throw fail('CHAT_CLOSED');
     if (this._useNativeAntigravityMode()) {
-      const settings = this.options.getSettings?.() || this.localSettings || {};
-      const observedModels = this.options.getObservedModels?.() || [];
-      const { models, backend } = await discoverAntigravityModels({ observedModels, settings, probeCli: false });
-      this.modelsCache = models;
-      this.connection = backend.ready
-        ? { state: 'ready', backend: backend.mode }
-        : { state: 'error', reason: 'CHAT_BACKEND_UNCONFIGURED', backend: 'unconfigured' };
-      this._changed();
+      const { backend } = await this.listModels();
       return { nativeAntigravity: true, backend };
     }
     if (!this.project || this.storageError) throw fail('CHAT_NOT_READY', '请先建立或恢复聊天项目。');
@@ -633,20 +626,39 @@ class ChatService extends EventEmitter {
   async listModels() {
     if (this._useNativeAntigravityMode()) {
       const settings = this.options.getSettings?.() || this.localSettings || {};
+      const backend = detectBackendStatus({ settings });
+      const key = JSON.stringify([backend.mode, backend.cliPath, backend.codexCliPath, settings.codexHome]);
+      if (this.nativeCatalogRefresh?.key === key) return this.nativeCatalogRefresh.promise;
       const observedModels = this.options.getObservedModels?.() || [];
-      const { models, backend } = await discoverAntigravityModels({ observedModels, settings, probeCli: true });
-      this.modelsCache = models;
-      this.connection = backend.ready
-        ? { state: 'ready', backend: backend.mode }
-        : { state: 'error', reason: 'CHAT_BACKEND_UNCONFIGURED', backend: 'unconfigured' };
-      const selected = this._settings();
-      this._changed();
-      return {
-        models: models.map(model => ({ ...model, reasoningEfforts: [...model.reasoningEfforts] })),
-        selectedModel: selected.model,
-        selectedReasoningEffort: selected.effort,
-        backend,
-      };
+      const promise = discoverAntigravityModels({ observedModels, backend, settings }).then(async ({ models }) => {
+        if (this.nativeCatalogRefresh?.promise !== promise) return this.listModels();
+        this.modelsCache = models;
+        const saved = this._settings().model;
+        if (!models.some(item => item.id === saved)) {
+          const legacyId = saved.replace(/^agy\//, '');
+          const family = models.find(item => item.variants && Object.values(item.variants).includes(legacyId));
+          if (family) {
+            const effort = family.reasoningEfforts.find(level => family.variants[level] === legacyId);
+            const patch = { chatModel: family.id, chatReasoningEffort: effort };
+            if (this.options.updateSettings) await this.options.updateSettings(patch);
+            else this.localSettings = { ...settings, ...patch };
+          }
+        }
+        this.connection = backend.ready
+          ? { state: 'ready', backend: backend.mode }
+          : { state: 'error', reason: 'CHAT_BACKEND_UNCONFIGURED', backend: 'unconfigured' };
+        const selected = this._settings();
+        this._changed();
+        return {
+          models: models.map(model => ({ ...model, reasoningEfforts: [...model.reasoningEfforts] })),
+          selectedModel: selected.model,
+          selectedReasoningEffort: selected.effort,
+          backend,
+        };
+      });
+      this.nativeCatalogRefresh = { key, promise };
+      try { return await promise; }
+      finally { if (this.nativeCatalogRefresh?.promise === promise) this.nativeCatalogRefresh = null; }
     }
     const wasConnected = this.connection.state === 'ready';
     const transport = await this._ensureConnected();
@@ -660,7 +672,7 @@ class ChatService extends EventEmitter {
     inputObject(input, ['model', 'reasoningEffort']);
     if (typeof input.model !== 'string' || typeof input.reasoningEffort !== 'string') throw fail('CHAT_INPUT_INVALID');
     if (this._useNativeAntigravityMode()) {
-      if (!this.modelsCache.length) await this.listModels();
+      if (this.connection.state !== 'ready' || this.nativeCatalogRefresh) await this.listModels();
       const model = this.modelsCache.find(value => value.id === input.model);
       if (!model || !model.reasoningEfforts.includes(input.reasoningEffort)) throw fail('CHAT_MODEL_UNAVAILABLE', '所选模型或思考强度当前不可用。');
       const patch = { chatModel: input.model, chatReasoningEffort: input.reasoningEffort };
@@ -752,7 +764,8 @@ class ChatService extends EventEmitter {
     if (this.clientOperations.has(request.clientId)) throw fail('CHAT_DUPLICATE_REQUEST', '该消息已提交，请勿重复发送。');
     this.busy = true; let nativeAttempted = false;
     if (this._useNativeAntigravityMode()) {
-      return this._sendAntigravityNative(request);
+      try { return await this._sendAntigravityNative(request); }
+      finally { this.busy = false; this._drain(); }
     }
     try {
       const transport = await this._ensureConnected();
@@ -810,14 +823,18 @@ class ChatService extends EventEmitter {
     finally { this.dispatchWatermarks?.delete(request.clientId); this.busy = false; this._drain(); }
   }
   async _sendAntigravityNative(request) {
+    if (this.connection.state !== 'ready' || this.nativeCatalogRefresh) await this.listModels();
     const settings = this.options.getSettings?.() || this.localSettings || {};
     const selected = this._settings();
     const backend = detectBackendStatus({ settings });
     if (!backend.ready) {
       this.connection = { state: 'error', reason: 'CHAT_BACKEND_UNCONFIGURED', backend: 'unconfigured' };
-      this.busy = false;
       this._changed();
       throw fail('CHAT_BACKEND_UNCONFIGURED', '请先在「设置 → 聊天设置」填入 Gemini API Key，或安装 Antigravity CLI (agy) 后即可与星喵聊天。');
+    }
+    const choice = this.modelsCache.find(item => item.id === selected.model);
+    if (!choice || !choice.reasoningEfforts.includes(selected.effort)) {
+      throw fail('CHAT_MODEL_UNAVAILABLE', '请在聊天设置中选择当前可用的模型。');
     }
     const turnId = randomUUID();
     const userMsg = {
@@ -829,10 +846,9 @@ class ChatService extends EventEmitter {
       status: 'submitted',
       turnId,
     };
-    const priorHistory = this.messageBuffer.slice(-20);
+    const priorHistory = this.messageBuffer.filter(message => message.status !== 'failed').slice(-20);
     this.clientOperations.set(request.clientId, { kind: 'send', observedAt: new Date().toISOString(), delivered: true, turnId });
     this.messageBuffer.push(userMsg);
-    this._clearSubmitted(request);
     this.generating = true;
     this.connection = { state: 'ready', backend: backend.mode };
     this._changed();
@@ -840,7 +856,7 @@ class ChatService extends EventEmitter {
       const systemInstruction = this._buildAntigravitySystemInstruction();
       const reply = await sendAntigravityChat({
         settings,
-        model: selected.model,
+        model: choice.variants ? 'agy/' + choice.variants[selected.effort] : selected.model,
         effort: selected.effort,
         systemInstruction,
         history: priorHistory,
@@ -861,6 +877,7 @@ class ChatService extends EventEmitter {
       };
       this.messageBuffer.push(assistantMsg);
       this._appendLocalMessage(assistantMsg);
+      this._clearSubmitted(request);
       try {
         const memState = this.memory?.getState?.();
         if (memState) {
@@ -878,9 +895,6 @@ class ChatService extends EventEmitter {
       this.generating = false;
       this._changed();
       throw error;
-    } finally {
-      this.busy = false;
-      this._drain();
     }
   }
   async _sendSimulation(request) {

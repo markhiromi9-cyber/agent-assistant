@@ -1,7 +1,7 @@
 {
   "name": "agent-assistant",
   "productName": "Agent助手",
-  "version": "0.11.0",
+  "version": "1.2.0",
   "description": "Agent 助手桌面挂件 · 区域截图原生 OCR 取字与极速翻译、专属扑红点动画、剪贴板管家、敲码节奏统计、Antigravity + Codex 双端连接与系统音乐律动",
   "main": "src/entry.cjs",
   "private": true,
