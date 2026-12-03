@@ -20,6 +20,8 @@ const { FunEngine } = require('./fun-engine.cjs');
 const { SystemVitalsMonitor, demoVitals } = require('./system-vitals.cjs');
 const { WanderEngine } = require('./wander-engine.cjs');
 const { LaserChaseEngine } = require('./laser-chase.cjs');
+const { MediaService, demoMedia } = require('./media-service.cjs');
+const { codexMcpStatus, installCodexMcp } = require('./codex-data.cjs');
 
 app.setName('agent-assistant');
 const demoMode = process.argv.includes('--demo');
@@ -34,7 +36,10 @@ let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
 
-let widget, settingsWindow, chatWindow, laserWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, wanderEngine, laserEngine, timer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let widget, settingsWindow, chatWindow, laserWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let demoMediaState = demoMedia();
+let lastObservedCodexTurnAt = null;
+let codexWorkingActive = false;
 let agentActivity = { status: 'idle', tool: '', updatedAt: 0 };
 let lastHighLoadNoticeAt = 0;
 let pointerHovered = false;
@@ -92,6 +97,25 @@ function currentWandering() {
 function currentLaser() {
   return laserEngine ? laserEngine.state() : { active: false, phase: 'idle', direction: 0 };
 }
+function currentMedia() {
+  if (demoMode) return { ...demoMediaState };
+  if (settings.musicSync === false) return { available: process.platform === 'win32', active: false, status: 'stopped', title: '', artist: '', album: '', appId: '', appName: '', canToggle: false, canNext: false, canPrevious: false };
+  return mediaService ? mediaService.snapshot() : { available: false, active: false, status: 'stopped', title: '', artist: '', album: '', appId: '', appName: '', canToggle: false, canNext: false, canPrevious: false };
+}
+function currentCodexMcp() {
+  try { return codexMcpStatus({ codexHome: settings.codexHome || '' }); }
+  catch { return { homeExists: false, installed: false, configPath: '', codexHome: '', cliAvailable: false }; }
+}
+function materializeMcpBridge() {
+  const mcpDir = path.join(dataDir, 'mcp');
+  fs.mkdirSync(mcpDir, { recursive: true });
+  const srcDir = path.join(root, 'plugins', 'antigravity-maid-widget');
+  const targetMcp = path.join(mcpDir, 'mcp.cjs');
+  const targetPkg = path.join(mcpDir, 'plugin.json');
+  fs.writeFileSync(targetMcp, fs.readFileSync(path.join(srcDir, 'mcp.cjs')));
+  fs.writeFileSync(targetPkg, fs.readFileSync(path.join(srcDir, 'plugin.json')));
+  return targetMcp;
+}
 function state() {
   const characters = library.list();
   const active = characters.find(item => item.id === settings.activeCharacterId && item.available) || characters.find(item => item.id === library.defaultId);
@@ -101,6 +125,8 @@ function state() {
     weather: currentWeather(),
     fun: currentFun(),
     vitals: currentVitals(),
+    media: currentMedia(),
+    codexMcp: currentCodexMcp(),
     agentActivity,
     sleeping: isSleeping(),
     wandering: currentWandering(),
@@ -434,6 +460,13 @@ function updateSettings(patch) {
   if ((Object.hasOwn(safe, 'weatherCity') || Object.hasOwn(safe, 'language')) && !demoMode && weatherService) {
     void weatherService.refresh({ force: true });
   }
+  if ((Object.hasOwn(safe, 'codexEnabled') || Object.hasOwn(safe, 'codexHome')) && !demoMode) {
+    conversationServices?.status?.invalidate?.();
+    void refresh({ manual: false });
+  }
+  if (Object.hasOwn(safe, 'musicSync') && !demoMode && mediaService) {
+    void mediaService.poll();
+  }
   if (Object.hasOwn(safe, 'chatApiKey') && chatService) {
     void chatService.listModels().catch(() => {});
   }
@@ -455,6 +488,8 @@ function updateTray() {
         { label: t('今天吃什么 🍜'), click: () => handleFunCommand({ mode: 'lunch', switchPage: 'fun' }) },
         { label: t('开始 25 分钟专注 🍅'), click: () => handleFunCommand({ mode: 'pomodoro', minutes: 25, switchPage: 'pomodoro' }) },
         { label: t('开启雨声白噪音 🌧️'), click: () => handleFunCommand({ mode: 'ambient', preset: 'rain', switchPage: 'desk' }) },
+        { label: t('🎵 播放 / 暂停音乐'), click: () => void handleFunCommand({ mode: 'media', command: 'toggle' }) },
+        { label: t('⏭ 下一首音乐'), click: () => void handleFunCommand({ mode: 'media', command: 'next' }) },
         { label: t('🐾 桌面自主漫步'), type: 'checkbox', checked: settings.autoWander, enabled: !settings.stayInAntigravityWindow, click: i => updateSettings({ autoWander: i.checked }) },
         { label: t('🔴 逗猫激光笔 · Ctrl+Alt+L'), type: 'checkbox', checked: currentLaser().active, click: i => setLaserMode(i.checked) },
         { label: t('庆祝撒花 ✨'), click: () => handleFunCommand({ mode: 'celebrate' }) },
@@ -551,6 +586,26 @@ async function refresh({ manual = false } = {}) {
       snapshot = next.error && !next.clearPrevious && !next.accountChanged && snapshot.today
         ? { ...next, today: snapshot.today, weekly: snapshot.weekly, lastTurn: snapshot.lastTurn, updatedAt: snapshot.updatedAt, stale: true }
         : next;
+      // Mirror live Codex working/completion events alongside Antigravity hooks!
+      if (!demoMode && settings.codexEnabled !== false && snapshot.agents?.codex) {
+        const cx = snapshot.agents.codex;
+        if (cx.working && !codexWorkingActive) {
+          codexWorkingActive = true;
+          if (agentActivity.status !== 'working') setAgentActivity('working', 'Codex', 120_000);
+        } else if (!cx.working && codexWorkingActive) {
+          codexWorkingActive = false;
+          if (agentActivity.status === 'working' && agentActivity.tool === 'Codex') setAgentActivity('idle', '', 0);
+        }
+        if (cx.lastTurnAt) {
+          if (lastObservedCodexTurnAt === null) {
+            lastObservedCodexTurnAt = cx.lastTurnAt;
+          } else if (cx.lastTurnAt > lastObservedCodexTurnAt) {
+            lastObservedCodexTurnAt = cx.lastTurnAt;
+            setAgentActivity('celebrating', 'Codex', 4200);
+            sendFunEvent({ kind: 'agent-done', particles: 'stars', bounce: true, notice: t('✨ Codex 完成一轮任务啦！') });
+          }
+        }
+      }
       chatService?.notifyQuotaChange?.();
     } catch {
       if (generation !== refreshGeneration || quitting) return snapshot;
@@ -931,6 +986,26 @@ function handleFunCommand(input = {}) {
       const laserState = setLaserMode(nextEnabled);
       return { ok: true, active: laserState.active, laser: laserState };
     }
+    case 'media': {
+      const cmd = ['toggle', 'play', 'pause', 'next', 'previous', 'play-pause'].includes(input.command) ? input.command : 'toggle';
+      if (demoMode) {
+        if (cmd === 'toggle' || cmd === 'play-pause') demoMediaState.status = demoMediaState.status === 'playing' ? 'paused' : 'playing';
+        else if (cmd === 'play') demoMediaState.status = 'playing';
+        else if (cmd === 'pause') demoMediaState.status = 'paused';
+        else if (cmd === 'next') demoMediaState.title = demoMediaState.title === 'Starlight Coding Lo-Fi' ? 'Midnight Dragon Beats' : 'Starlight Coding Lo-Fi';
+        else if (cmd === 'previous') demoMediaState.title = 'Starlight Coding Lo-Fi';
+        broadcastWidgetState();
+        return { ok: true, command: cmd, media: currentMedia() };
+      }
+      if (!mediaService) return { ok: false, command: cmd, media: currentMedia() };
+      return mediaService.control(cmd).then(res => {
+        if (res.ok && (cmd === 'next' || cmd === 'previous')) {
+          sendFunEvent({ kind: 'media', particles: 'notes' });
+        }
+        broadcastWidgetState();
+        return { ok: res.ok, command: cmd, media: res.media };
+      });
+    }
     default:
       throw new Error(t('未知娱乐操作'));
   }
@@ -961,9 +1036,10 @@ function passiveConversationServices() {
     const { ProjectLabels } = require('./project-labels.cjs');
     const reader = new ConversationReader({
       dataDir,
+      getSettings: () => settings,
       selectionFile: path.join(dataDir, 'conversation-selection.json'),
     });
-    const detector = new ActiveConversationDetector({ dataDir });
+    const detector = new ActiveConversationDetector({ dataDir, getSettings: () => settings });
     const target = new ConversationTarget({ reader, detector, modeFile: path.join(dataDir, 'conversation-mode.json') });
     const projectLabels = new ProjectLabels();
     conversationServices = {
@@ -1061,6 +1137,13 @@ function setupIpc() {
   });
   handle('fun-action', (_event, payload) => handleFunCommand(payload || {}));
   handle('eat-files', (_event, paths) => eatFiles(paths));
+  handle('codex-mcp-toggle', (_event, input = {}) => {
+    const remove = input?.remove === true;
+    const mcpScriptPath = remove ? null : materializeMcpBridge();
+    const status = installCodexMcp({ codexHome: settings.codexHome || '', mcpScriptPath, remove });
+    broadcast();
+    return { ok: true, codexMcp: status };
+  });
   handle('list-conversations', () => passiveConversationServices().target.list());
   handle('select-conversation', async (_event, id) => {
     const services = passiveConversationServices();
@@ -1175,7 +1258,8 @@ async function startControl() {
       if (req.method === 'GET' && req.url === '/status') {
         const character = state();
         reply(200, JSON.stringify({
-          ...snapshot, weather: currentWeather(), fun: currentFun(), vitals: currentVitals(),
+          ...snapshot, weather: currentWeather(), fun: currentFun(), vitals: currentVitals(), media: currentMedia(),
+          codexMcp: currentCodexMcp(),
           agentActivity, sleeping: isSleeping(), wandering: currentWandering(), laser: currentLaser(), visible: widget.isVisible(), demo: demoMode,
           version: app.getVersion(), activeCharacterId: character.activeCharacterId, characterName: character.characterName,
           characterCount: character.characters.length, followAntigravity: settings.followAntigravity, followSupported, followError,
@@ -1187,7 +1271,7 @@ async function startControl() {
         let body = '';
         for await (const chunk of req) { body += chunk; if (body.length > 4096) { reply(413, '{}'); return; } }
         const input = JSON.parse(body || '{}');
-        const result = handleFunCommand(input);
+        const result = await handleFunCommand(input);
         reply(200, JSON.stringify(result));
         return;
       }
@@ -1271,6 +1355,13 @@ else {
                 : t('💾 内存占用已达 {n}%，注意保存工作喵！', { n: v.memPercent }),
             });
           }
+        },
+      });
+      mediaService = new MediaService({
+        intervalMs: 2200,
+        isEnabled: () => !quitting && settings.musicSync !== false,
+        onUpdate: () => {
+          if (!quitting && widget && !widget.isDestroyed()) broadcastWidgetState();
         },
       });
     }
@@ -1372,6 +1463,13 @@ else {
         void weatherService.refresh();
       }
       vitalsMonitor?.start();
+      mediaService?.start();
+      codexPollTimer = setInterval(() => {
+        if (!quitting && settings.codexEnabled !== false && widget && !widget.isDestroyed()) {
+          void refresh();
+        }
+      }, 12_000);
+      codexPollTimer.unref?.();
       const greet = funEngine?.snapshot()?.greeting;
       if (greet) {
         setTimeout(() => {
@@ -1414,6 +1512,8 @@ app.on('before-quit', event => {
   weatherService?.close();
   funEngine?.close();
   vitalsMonitor?.close();
+  mediaService?.close();
+  clearInterval(codexPollTimer);
   wanderEngine?.close();
   laserEngine?.close();
   closeLaserDotWindow();

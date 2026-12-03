@@ -74,7 +74,7 @@ function renderLanguage(settings) {
     $('language-feedback').classList.toggle('has-error', languageError);
   }
 }
-const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','petParticles','fileEater','idleSleep','autoWander','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
+const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','petParticles','fileEater','idleSleep','musicSync','codexEnabled','autoWander','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
 const numbers = ['scale','opacity','refreshSeconds','autoHideSeconds','hydrationMinutes'];
 const peekPercentages = ['peekBottomPercent','peekSidePercent'];
 let current, phrasesEdited = false;
@@ -602,14 +602,58 @@ function render(value) {
   if(!phrasesEdited) $('phrases').value=(i18n?.isDefaultPhrases?.(value.settings.phrases) ? value.settings.phrases.map(phrase=>t(phrase)) : value.settings.phrases).join('\n');
   renderCharacters(value);
   const status=value.snapshot.status;
+  const agents = value.snapshot.agents || {};
+  const agOn = agents.antigravity?.connected === true;
+  const cxOn = agents.codex?.connected === true;
   $('status-dot').classList.toggle('live',['live','demo'].includes(status) || ['live','demo'].includes(value.weather?.status));
-  $('status-text').textContent=t(({live:'已连接本机 Antigravity',partial:'部分数据可用',offline:'暂时无法读取 Antigravity',connecting:'正在读取 Antigravity',demo:'正在预览演示数据'})[status]||status);
+  const liveLabel = agOn && cxOn ? '已同时连接 Antigravity + Codex'
+    : cxOn ? '已连接本机 Codex'
+      : '已连接本机 Antigravity';
+  $('status-text').textContent=t(({live:liveLabel,partial:'部分数据可用',offline:'暂未检测到本地 Agent 日志',connecting:'正在读取本机 Agent 状态',demo:'正在预览演示数据'})[status]||status);
   $('error').textContent=t(value.snapshot.error||''); $('error').hidden=!value.snapshot.error;
-  $('data-detail').textContent=t('时间与天气实时显示，本地对话用量来自 Antigravity 日志；无需填写 API 密钥。');
+  $('data-detail').textContent=t('时间与天气实时显示，本地对话用量同步自 Antigravity 与 Codex 日志；无需填写 API 密钥。');
   $('demo-note').textContent=value.demo?t('· 当前为演示模式'):'';
   $('autostart-note').textContent=t(value.followError || (value.followSupported === false ? 'Windows 可携版支持自动跟随，演示或源码模式不修改系统启动项。' : '打开客户端时启动，退出客户端后自动退出；启动助手在后台等待下次打开。'));
   renderWeatherSettings(value.settings, value.weather);
+  renderCodexSettings(value);
   renderChatApiKey(value.settings);
+}
+function renderCodexSettings(value) {
+  const s = value?.settings || {};
+  const agents = value?.snapshot?.agents || {};
+  const ag = agents.antigravity || {};
+  const cx = agents.codex || {};
+  const mcp = value?.codexMcp || {};
+  if ($('codexHome') && !$('codexHome').matches(':focus')) $('codexHome').value = s.codexHome || '';
+  if ($('agent-badge-ag')) {
+    $('agent-badge-ag').classList.toggle('is-ok', ag.connected === true);
+    $('agent-badge-ag').textContent = ag.connected
+      ? t('Antigravity · 已连接 ({n} 会话)', { n: ag.transcriptCount || 0 })
+      : t('Antigravity · 未发现日志');
+  }
+  if ($('agent-badge-codex')) {
+    $('agent-badge-codex').classList.toggle('is-ok', cx.connected === true && s.codexEnabled !== false);
+    $('agent-badge-codex').textContent = s.codexEnabled === false
+      ? t('Codex · 已关闭')
+      : cx.connected
+        ? t('Codex · 已连接 ({n} 会话)', { n: cx.sessionCount || 0 })
+        : cx.homeExists
+          ? t('Codex · 已检测到目录')
+          : t('Codex · 未检测到 ~/.codex');
+  }
+  if ($('codex-mcp-toggle')) {
+    $('codex-mcp-toggle').textContent = t(mcp.installed ? '移除 Codex MCP' : '接入 Codex MCP');
+    $('codex-mcp-toggle').disabled = value?.demo === true;
+  }
+  if ($('codex-status')) {
+    const parts = [];
+    if (cx.connected && cx.lastModel) parts.push(t('Codex 最近模型：{m}', { m: cx.lastModel }));
+    if (mcp.installed) parts.push(t('Codex MCP 已接入 config.toml'));
+    else if (mcp.cliAvailable) parts.push(t('已检测到本机 Codex CLI'));
+    $('codex-status').textContent = parts.join(' · ');
+    $('codex-status').classList.remove('has-error');
+    $('codex-status').hidden = parts.length === 0;
+  }
 }
 function renderWeatherSettings(s, w) {
   if (!$('weatherCity')) return;
@@ -660,6 +704,37 @@ if ($('weather-auto')) $('weather-auto').addEventListener('click', async () => {
 if ($('weatherUnit')) $('weatherUnit').addEventListener('change', async () => {
   const value = await window.maid.setSettings({ weatherUnit: $('weatherUnit').value === 'F' ? 'F' : 'C' });
   render(value);
+});
+if ($('codex-save')) $('codex-save').addEventListener('click', async () => {
+  const codexHome = $('codexHome').value.trim();
+  const codexEnabled = $('codexEnabled').checked;
+  const status = $('codex-status');
+  status.textContent = t('正在重连本机 Codex…');
+  status.classList.remove('has-error');
+  status.hidden = false;
+  const value = await window.maid.setSettings({ codexEnabled, codexHome });
+  await window.maid.refresh();
+  render(await window.maid.getState() || value);
+});
+if ($('codex-mcp-toggle')) $('codex-mcp-toggle').addEventListener('click', async () => {
+  const status = $('codex-status');
+  const installed = current?.codexMcp?.installed === true;
+  $('codex-mcp-toggle').disabled = true;
+  try {
+    const res = await window.maid.toggleCodexMcp?.({ remove: installed });
+    render(await window.maid.getState());
+    status.textContent = t(res?.codexMcp?.installed
+      ? '已将 Agent 助手 MCP 写入 Codex config.toml！重启 Codex 即可在 Codex 对话里直接联动桌宠。'
+      : '已从 Codex config.toml 移除 Agent 助手 MCP 配置。');
+    status.classList.remove('has-error');
+    status.hidden = false;
+  } catch (err) {
+    status.textContent = t(err?.message || '更新 Codex MCP 配置失败，请检查权限。');
+    status.classList.add('has-error');
+    status.hidden = false;
+  } finally {
+    if ($('codex-mcp-toggle')) $('codex-mcp-toggle').disabled = current?.demo === true;
+  }
 });
 function renderChatApiKey(s) {
   if (!$('chat-api-key')) return;

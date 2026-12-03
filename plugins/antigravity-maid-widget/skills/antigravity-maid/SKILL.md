@@ -20,5 +20,6 @@ Use the `antigravity-maid-widget` MCP server tools when the user asks about or w
   - `{"mode": "todo", "text": "Review PR #42"}` — pin a quick checklist task to Starcat's Desk Helper bubble.
   - `{"mode": "wander", "enabled": true, "speed": "cozy"}` — let Starcat stroll autonomously along the bottom edge of your screen (`slow` / `cozy` / `lively`), or set `enabled: false` to rest.
   - `{"mode": "laser", "enabled": true}` — turn on the glowing red laser pointer dot on the cursor so Starcat sprints after it with her 4-frame walk cycle and pounces for XP!
+  - `{"mode": "media", "command": "toggle" | "next" | "previous" | "play" | "pause"}` — control currently playing Windows system music (Spotify, NetEase, QQ Music, browsers) via SMTC.
 
 If the tool reports that the desktop widget is not running, let the user know they can launch it from their desktop shortcut or via `start.cmd` / `npm start`.

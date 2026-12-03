@@ -9,7 +9,8 @@ const http = require('node:http');
 const { StringDecoder } = require('node:string_decoder');
 
 const ACTIONS = ['show', 'hide', 'refresh', 'bounce', 'celebrate', 'feed', 'wander', 'laser', 'settings'];
-const FUN_MODES = ['fortune', 'dice', 'coin', 'lunch', 'rps', 'feed', 'celebrate', 'pomodoro', 'ambient', 'todo', 'wander', 'laser'];
+const FUN_MODES = ['fortune', 'dice', 'coin', 'lunch', 'rps', 'feed', 'celebrate', 'pomodoro', 'ambient', 'todo', 'wander', 'laser', 'media'];
+const MEDIA_COMMANDS = ['toggle', 'play', 'pause', 'next', 'previous', 'play-pause'];
 const RPS_CHOICES = ['rock', 'paper', 'scissors'];
 const SNACKS = ['fish', 'catnip'];
 const AMBIENT_PRESETS = ['rain', 'ocean', 'fire', 'cafe', 'off'];
@@ -49,6 +50,7 @@ const TOOLS = [
         text: { type: 'string', minLength: 1, maxLength: 60, description: '仅 mode=todo 时必填，要记入气泡的待办内容' },
         enabled: { type: 'boolean', description: '仅 mode=wander 或 laser 时可选，true 开启 / false 关闭，省略则切换' },
         speed: { type: 'string', enum: WANDER_SPEEDS, description: '仅 mode=wander 时可选速度：slow / cozy / lively' },
+        command: { type: 'string', enum: MEDIA_COMMANDS, description: '仅 mode=media 时可选媒体指令：toggle / play / pause / next / previous' },
       },
       required: ['mode'],
       additionalProperties: false,
@@ -174,9 +176,12 @@ async function dispatch(message) {
     catch (error) { return reply(toolResult(error.message, true)); }
   }
   if (name === 'play_with_maid') {
-    const allowed = new Set(['mode', 'choice', 'sides', 'reroll', 'snack', 'minutes', 'preset', 'volume', 'text', 'enabled', 'speed']);
+    const allowed = new Set(['mode', 'choice', 'sides', 'reroll', 'snack', 'minutes', 'preset', 'volume', 'text', 'enabled', 'speed', 'command']);
     if (!FUN_MODES.includes(args.mode) || Object.keys(args).some(key => !allowed.has(key))) {
       return fail(-32602, 'play_with_maid 参数无效，请检查 mode 与可选参数。');
+    }
+    if (args.command !== undefined && !MEDIA_COMMANDS.includes(args.command)) {
+      return fail(-32602, 'command 必须为 toggle、play、pause、next 或 previous。');
     }
     if (args.enabled !== undefined && typeof args.enabled !== 'boolean') {
       return fail(-32602, 'enabled 必须为布尔值。');

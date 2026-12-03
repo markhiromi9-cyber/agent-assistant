@@ -16,5 +16,9 @@ module.exports = function demo() {
     today: { tokens: 128460, turns: 12, source: 'local', scope: 'device', date: new Date().toLocaleDateString('sv-SE'), complete: true },
     weekly: { tokens: 1268450, turns: 97, source: 'local', scope: 'device', ...require('./antigravity-data.cjs').weekRange(new Date(now)), complete: true },
     lastTurn: { tokens: 8420, scope: 'device', model: 'gemini-4-neon-xhigh', timestamp: new Date(now - 90000).toISOString() },
+    agents: {
+      antigravity: { connected: true, surface: 'Antigravity 2.0', todayTokens: 84200, todayTurns: 8, lastModel: 'gemini-4-neon-xhigh', transcriptCount: 4 },
+      codex: { enabled: true, connected: true, homeExists: true, codexHome: '~/.codex', surface: 'Codex Desktop', todayTokens: 44260, todayTurns: 4, lastModel: 'gpt-5-codex', sessionCount: 6, working: false },
+    },
   };
 };

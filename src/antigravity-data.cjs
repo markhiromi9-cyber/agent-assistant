@@ -11,6 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 const { createHash } = require('node:crypto');
+const { CodexUsageReader } = require('./codex-data.cjs');
 
 const MAX_LINE = 4 * 1024 * 1024;
 const DEFAULT_TAIL_BYTES = Number.POSITIVE_INFINITY;
@@ -778,6 +779,12 @@ class AntigravityDataSource {
     this.dataDir = options.dataDir || null;
     this.getSettings = typeof options.getSettings === 'function' ? options.getSettings : () => ({});
     this.local = options.localReader || new AntigravityUsageReader(options);
+    const isolatedTest = Boolean(options.antigravityHome || options.roots || options.localReader)
+      && !options.codexHome && !options.codexReader && options.enableCodex !== true;
+    this.codex = options.codexReader || (isolatedTest ? null : new CodexUsageReader({
+      codexHome: options.codexHome || '',
+      timeZone: options.timeZone,
+    }));
     this.inflight = null;
     this.closed = false;
     this.revision = 0;
@@ -906,17 +913,57 @@ class AntigravityDataSource {
     if (this.closed) return { ...base, error: friendlyError({ code: 'CLOSED' }) };
 
     try {
-      const local = await this.local.read(now);
+      const settings = this.getSettings() || {};
+      const codexEnabled = settings.codexEnabled !== false && Boolean(this.codex);
+      if (codexEnabled && typeof this.codex.setCodexHome === 'function' && !this.options.codexHome) {
+        this.codex.setCodexHome(settings.codexHome || '');
+      }
+      const [local, codex] = await Promise.all([
+        this.local.read(now),
+        codexEnabled ? this.codex.read(now).catch(() => null) : Promise.resolve(null),
+      ]);
       if (revision !== this.revision) return { ...base, invalidated: true };
       const hookState = readHookState(this.dataDir);
       const external = readExternalQuotaSnapshot(this.dataDir, nowMs);
-      const settings = this.getSettings() || {};
 
-      base.today = local.today || null;
-      base.weekly = local.weekly || null;
-      base.lastTurn = local.lastTurn || null;
-      base.activeModel = textOrNull(hookState?.modelName) || local.latestModel || null;
-      base.observedModels = Array.isArray(local.observedModels) ? local.observedModels : [];
+      // Merge today / weekly / lastTurn / observedModels across Antigravity + Codex simultaneously
+      if (local.today && codex?.today) {
+        base.today = {
+          tokens: (local.today.tokens || 0) + (codex.today.tokens || 0),
+          turns: (local.today.turns || 0) + (codex.today.turns || 0),
+          source: 'dual',
+          scope: 'device',
+          date: local.today.date,
+          complete: Boolean(local.today.complete && codex.today.complete),
+        };
+      } else {
+        base.today = local.today || codex?.today || null;
+      }
+
+      if (local.weekly && codex?.weekly) {
+        base.weekly = {
+          tokens: (local.weekly.tokens || 0) + (codex.weekly.tokens || 0),
+          turns: (local.weekly.turns || 0) + (codex.weekly.turns || 0),
+          source: 'dual',
+          scope: 'device',
+          startDate: local.weekly.startDate,
+          endDate: local.weekly.endDate,
+          complete: Boolean(local.weekly.complete && codex.weekly.complete),
+        };
+      } else {
+        base.weekly = local.weekly || codex?.weekly || null;
+      }
+
+      const agTurn = local.lastTurn ? { ...local.lastTurn, agent: 'antigravity' } : null;
+      const cxTurn = codex?.lastTurn ? { ...codex.lastTurn, agent: 'codex' } : null;
+      if (agTurn && cxTurn) base.lastTurn = cxTurn.timestamp > agTurn.timestamp ? cxTurn : agTurn;
+      else base.lastTurn = agTurn || cxTurn || null;
+
+      base.activeModel = textOrNull(hookState?.modelName) || local.latestModel || codex?.latestModel || null;
+      base.observedModels = [...new Set([
+        ...(Array.isArray(local.observedModels) ? local.observedModels : []),
+        ...(Array.isArray(codex?.observedModels) ? codex.observedModels : []),
+      ])];
 
       // If Stop hook fired more recently than transcript flush, surface turn timestamp so "duang" triggers promptly.
       if (hookState?.lastStopAt && (!base.lastTurn || hookState.lastStopAt > base.lastTurn.timestamp)) {
@@ -924,12 +971,43 @@ class AntigravityDataSource {
           tokens: base.lastTurn?.tokens ?? 0,
           model: base.activeModel,
           timestamp: hookState.lastStopAt,
+          agent: 'antigravity',
           scope: 'device',
         };
       }
 
-      const surfaceName = local.activeSurface || (hookState ? 'Antigravity' : null);
-      const hasAnyData = Boolean(external || hookState || local.transcriptCount > 0 || local.today || local.weekly || local.lastTurn);
+      const agConnected = Boolean(external || hookState || local.transcriptCount > 0 || local.today || local.weekly || local.lastTurn);
+      const codexConnected = Boolean(codex?.connected);
+      base.agents = {
+        antigravity: {
+          connected: agConnected,
+          surface: local.activeSurface || (hookState ? 'Antigravity' : 'Antigravity'),
+          todayTokens: local.today?.tokens ?? 0,
+          todayTurns: local.today?.turns ?? 0,
+          lastModel: textOrNull(hookState?.modelName) || local.latestModel || null,
+          transcriptCount: local.transcriptCount || 0,
+        },
+        codex: {
+          enabled: settings.codexEnabled !== false,
+          connected: codexConnected,
+          homeExists: Boolean(codex?.homeExists),
+          codexHome: codex?.codexHome || '',
+          surface: codex?.surface || 'Codex',
+          todayTokens: codex?.today?.tokens ?? 0,
+          todayTurns: codex?.today?.turns ?? 0,
+          lastModel: codex?.latestModel || null,
+          lastTurnAt: codex?.lastTurn?.timestamp || null,
+          sessionCount: codex?.sessionCount || 0,
+          working: Boolean(codex?.working),
+        },
+      };
+
+      const surfaceName = agConnected && codexConnected
+        ? 'Antigravity + Codex'
+        : codexConnected
+          ? (codex.surface || 'Codex')
+          : (local.activeSurface || (hookState ? 'Antigravity' : null));
+      const hasAnyData = Boolean(agConnected || codexConnected);
 
       if (external) {
         const history = readQuotaHistory(this.dataDir);

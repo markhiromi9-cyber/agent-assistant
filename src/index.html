@@ -13,7 +13,7 @@
     <header><span class="brand-mark" aria-hidden="true"><img src="../assets/antigravity-mark.svg" alt=""></span><span>Agent助手 <b id="bubble-label">时间与天气</b></span><span id="connection" class="connection" title="正在连接"></span></header>
     <div id="weather-view" class="weather-view">
       <div class="clock-headline clock-shimmer"><span class="clock-value"><time id="clock-time" class="clock-time">--:--</time><span id="clock-seconds" class="clock-seconds">:00</span></span></div>
-      <div class="clock-subline"><div id="clock-date" class="clock-date">--</div><button id="weather-pomo-pill" class="weather-pomo-pill" type="button" hidden title="查看专注番茄钟" data-i18n-title="查看专注番茄钟">🍅 25:00</button><button id="weather-ambient-pill" class="weather-pomo-pill" type="button" hidden title="白噪音播放中，点击调整" data-i18n-title="白噪音播放中，点击调整">🎧</button></div>
+      <div class="clock-subline"><div id="clock-date" class="clock-date">--</div><button id="weather-pomo-pill" class="weather-pomo-pill" type="button" hidden title="查看专注番茄钟" data-i18n-title="查看专注番茄钟">🍅 25:00</button><button id="weather-ambient-pill" class="weather-pomo-pill" type="button" hidden title="白噪音播放中，点击调整" data-i18n-title="白噪音播放中，点击调整">🎧</button><button id="weather-media-pill" class="weather-pomo-pill weather-media-pill" type="button" hidden title="正在播放音乐，点击切歌或暂停" data-i18n-title="正在播放音乐，点击切歌或暂停">🎵</button></div>
       <div id="weather-card" class="weather-card" role="status" aria-live="polite">
         <span id="weather-icon" class="weather-icon" aria-hidden="true"></span>
         <strong id="weather-temp" class="weather-temp">--°</strong>
@@ -26,13 +26,26 @@
     <div id="desk-view" class="desk-view" hidden>
       <div class="fun-tabs" role="tablist" aria-label="桌面小助手" data-i18n-aria-label="桌面小助手">
         <button id="desk-tab-vitals" class="fun-tab is-active" type="button" role="tab" aria-selected="true" data-desk-tab="vitals" data-i18n="💻 监控">💻 监控</button>
-        <button id="desk-tab-ambient" class="fun-tab" type="button" role="tab" aria-selected="false" data-desk-tab="ambient" data-i18n="🎧 白噪音">🎧 白噪音</button>
+        <button id="desk-tab-media" class="fun-tab" type="button" role="tab" aria-selected="false" data-desk-tab="media" data-i18n="🎵 音乐">🎵 音乐</button>
+        <button id="desk-tab-ambient" class="fun-tab" type="button" role="tab" aria-selected="false" data-desk-tab="ambient" data-i18n="🎧 噪音">🎧 噪音</button>
         <button id="desk-tab-todo" class="fun-tab" type="button" role="tab" aria-selected="false" data-desk-tab="todo" data-i18n="📝 便签">📝 便签</button>
       </div>
       <div id="desk-panel-vitals" class="fun-panel vitals-panel">
         <div class="vital-row"><span class="vital-label">CPU</span><div class="vital-track"><span id="vital-cpu-bar"></span></div><strong id="vital-cpu-val" class="vital-val">--%</strong></div>
         <div class="vital-row"><span class="vital-label" data-i18n="内存">内存</span><div class="vital-track"><span id="vital-mem-bar"></span></div><strong id="vital-mem-val" class="vital-val">--</strong></div>
         <div class="vital-footer"><span id="vital-agent-pill" class="vital-pill" data-i18n="✨ 待命中">✨ 待命中</span><span id="vital-uptime" class="vital-uptime">--</span></div>
+      </div>
+      <div id="desk-panel-media" class="fun-panel media-panel" hidden>
+        <div class="media-head">
+          <span id="media-eq" class="media-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+          <strong id="media-title" class="media-title" data-i18n="暂无正在播放的音乐">暂无正在播放的音乐</strong>
+        </div>
+        <div id="media-artist" class="media-artist" data-i18n="打开网易云 / QQ音乐 / Spotify 即可联动">打开网易云 / QQ音乐 / Spotify 即可联动</div>
+        <div class="fun-btn-row media-controls">
+          <button id="media-prev" class="fun-btn media-ctrl-btn" type="button" title="上一首" data-i18n-title="上一首" aria-label="上一首" data-i18n-aria-label="上一首">⏮</button>
+          <button id="media-toggle" class="fun-btn fun-btn-primary media-ctrl-btn media-play-btn" type="button" title="播放 / 暂停" data-i18n-title="播放 / 暂停" aria-label="播放 / 暂停" data-i18n-aria-label="播放 / 暂停">▶</button>
+          <button id="media-next" class="fun-btn media-ctrl-btn" type="button" title="下一首" data-i18n-title="下一首" aria-label="下一首" data-i18n-aria-label="下一首">⏭</button>
+        </div>
       </div>
       <div id="desk-panel-ambient" class="fun-panel ambient-panel" hidden>
         <div class="fun-btn-row ambient-presets">

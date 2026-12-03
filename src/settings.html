@@ -29,6 +29,15 @@
 <div class="calibration-actions"><button id="weather-save" type="button" data-i18n="保存并刷新天气">保存并刷新天气</button><button id="weather-auto" type="button" class="secondary" data-i18n="恢复自动定位">恢复自动定位</button></div>
 <p id="weather-status" class="page-feedback" role="status" aria-live="polite" hidden></p>
 </section>
+<section class="codex-section">
+<h2><span class="i18n-label" data-i18n="Agent 连接（Antigravity + Codex）">Agent 连接（Antigravity + Codex）</span> <span>DUAL AGENT</span></h2>
+<p class="hint" data-i18n="可同时连接本机 Antigravity 与 OpenAI Codex：实时汇总双端对话、上下文进度、Git 状态与完工弹跳提醒，不读取任何账号凭证。">可同时连接本机 Antigravity 与 OpenAI Codex：实时汇总双端对话、上下文进度、Git 状态与完工弹跳提醒，不读取任何账号凭证。</p>
+<div class="statusline-meta"><span id="agent-badge-ag" class="sl-badge">Antigravity · --</span><span id="agent-badge-codex" class="sl-badge">Codex · --</span></div>
+<label class="row"><span><span class="i18n-label" data-i18n="同时连接本机 Codex">同时连接本机 Codex</span><small data-i18n="默认开启；自动读取本机 ~/.codex 会话日志，与 Antigravity 双端同步运行。">默认开启；自动读取本机 ~/.codex 会话日志，与 Antigravity 双端同步运行。</small></span><input id="codexEnabled" type="checkbox" role="switch"></label>
+<label class="row weather-city-row"><span><span class="i18n-label" data-i18n="Codex 数据目录（留空自动检测）">Codex 数据目录（留空自动检测）</span><small data-i18n="默认自动读取 ~/.codex，也可指定自定义 CODEX_HOME 路径">默认自动读取 ~/.codex，也可指定自定义 CODEX_HOME 路径</small></span><input id="codexHome" type="text" maxlength="260" autocomplete="off" placeholder="留空自动检测 ~/.codex" data-i18n-placeholder="留空自动检测 ~/.codex"></label>
+<div class="calibration-actions"><button id="codex-save" type="button" data-i18n="保存并重连">保存并重连</button><button id="codex-mcp-toggle" type="button" class="secondary" data-i18n="接入 Codex MCP">接入 Codex MCP</button></div>
+<p id="codex-status" class="page-feedback" role="status" aria-live="polite" hidden></p>
+</section>
 </div>
 <div id="settings-panel-appearance" class="settings-panel" data-settings-category="appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" tabindex="0">
 <section class="characters-section" id="characters-section"><h2><span class="i18n-label" data-i18n="形象库">形象库</span> <span>CHARACTERS</span></h2>
@@ -90,6 +99,7 @@
 <label class="row"><span><span class="i18n-label" data-i18n="点击粒子与连击彩蛋">点击粒子与连击彩蛋</span><small data-i18n="默认开启；摸头或互动时飘出爱心星光，连点触发彩蛋。">默认开启；摸头或互动时飘出爱心星光，连点触发彩蛋。</small></span><input id="petParticles" type="checkbox" role="switch"></label>
 <label class="row"><span><span class="i18n-label" data-i18n="拖放文件投喂（移入回收站）">拖放文件投喂（移入回收站）</span><small data-i18n="把文件拖到星喵身上安全移入系统回收站，同时增加亲密度经验。">把文件拖到星喵身上安全移入系统回收站，同时增加亲密度经验。</small></span><input id="fileEater" type="checkbox" role="switch"></label>
 <label class="row"><span><span class="i18n-label" data-i18n="闲置自动打盹">闲置自动打盹</span><small data-i18n="离开电脑 5 分钟后星喵进入温柔打盹状态并飘出 zZz。">离开电脑 5 分钟后星喵进入温柔打盹状态并飘出 zZz。</small></span><input id="idleSleep" type="checkbox" role="switch"></label>
+<label class="row"><span><span class="i18n-label" data-i18n="🎵 系统音乐联动与律动">🎵 系统音乐联动与律动</span><small data-i18n="读取正在播放的音乐（网易云 / QQ音乐 / Spotify / 浏览器等），角色随节拍律动飘音符并支持气泡切歌。">读取正在播放的音乐（网易云 / QQ音乐 / Spotify / 浏览器等），角色随节拍律动飘音符并支持气泡切歌。</small></span><input id="musicSync" type="checkbox" role="switch"></label>
 <label class="row"><span><span class="i18n-label" data-i18n="🐾 桌面自主漫步">🐾 桌面自主漫步</span><small id="wander-note" data-i18n="星喵沿屏幕底边悠闲溜达，鼠标移上时自动停步，跨过中线自动转身。">星喵沿屏幕底边悠闲溜达，鼠标移上时自动停步，跨过中线自动转身。</small></span><input id="autoWander" type="checkbox" role="switch"></label>
 <label class="row"><span data-i18n="漫步速度">漫步速度</span><select id="wanderSpeed"><option value="slow" data-i18n="悠闲散步">悠闲散步</option><option value="cozy" data-i18n="适中溜达">适中溜达</option><option value="lively" data-i18n="活泼小跑">活泼小跑</option></select></label>
 <label class="row"><span><span class="i18n-label" data-i18n="弹跳音效">弹跳音效</span><small data-i18n="默认开启，可随时关闭">默认开启，可随时关闭</small></span><input id="sound" type="checkbox" role="switch"></label>

@@ -14,6 +14,11 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 
 ## Features
 
+- **🔌 Dual-Agent Simultaneous Connection: Antigravity + Local Codex (`v0.9.0`)**:
+  - Connects to **Google Antigravity** (`~/.gemini/antigravity*`) AND **OpenAI Codex** (`~/.codex`) **at the exact same time** (zero credentials read): merges daily/weekly/latest-turn token totals, inspects both `[AG]` and `[Codex]` conversations (real context window %, Git uncommitted files, compactions), detects live Codex working & turn-completion celebrations (`duang!`), and offers a one-click **Connect Codex MCP** button in **Settings → General** so Codex can also control your companion!
+- **🎵 System Music Sync, Rhythm Dance & Mini Playback Controls (`v0.9.0`)**:
+  - Reads Windows Now Playing via native SMTC (NetEase Cloud Music, QQ Music, Spotify, Edge/Chrome, PotPlayer, etc.) using a single lightweight persistent worker.
+  - While music plays, your companion gently dances to the beat with floating `♪ ♫ ♬` note particles, shows a clickable live track pill on the Clock & Weather bubble, and embeds a **🎵 Music** mini-controller (**⏮ / ⏯ / ⏭**) right inside **Desk Helper** (plus tray & MCP `media` commands).
 - **1:1 Desktop Companion Experience**: Transparent floating window with continuous breathing, paired press/release bounce animations, five selectable interaction sound presets, screen-midpoint mirror flipping, bottom-corner snapping, optional bottom-corner head peeking (independent bottom/side sliders), always-on-top, click-through, live opacity & scale previews, and bilingual (**简体中文 / English**) UI.
 - **Dual Built-In Avatars + Custom Character Library (`v0.8.0`)**:
   - **星喵-脆皮 (*Starcat · Fragile*)**: Transparent seated sprite + 4-frame transparent walk cycle + pastel lavender-berry bubble palette.

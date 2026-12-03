@@ -38,6 +38,7 @@ header b{font-weight:650}
 .clock-date{font-size:12px;line-height:17px;font-weight:650;color:var(--theme-muted);letter-spacing:.3px}
 .weather-pomo-pill{padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--theme-progress-start) 26%,var(--theme-pill));border:1px solid color-mix(in srgb,var(--theme-progress-end) 32%,transparent);color:var(--theme-accent);font-size:10.5px;line-height:15px;font-weight:750;font-variant-numeric:tabular-nums;transition:background .14s,transform .14s}
 .weather-pomo-pill:hover{background:var(--theme-pill-hover);transform:scale(1.04)}
+.weather-media-pill{max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .weather-card{margin:8px auto 0;padding:7px 12px;border-radius:14px;background:color-mix(in srgb,var(--theme-pill) 88%,transparent);border:1px solid color-mix(in srgb,var(--theme-toolbar-border) 75%,transparent);display:flex;align-items:center;justify-content:center;gap:9px;max-width:254px;min-width:196px;min-height:46px}
 .weather-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;color:var(--theme-accent)}
 .weather-icon svg{display:block;width:28px;height:28px}
@@ -51,6 +52,7 @@ header b{font-weight:650}
 .fun-view,.desk-view,.pomodoro-view{height:143px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:4px 4px 2px;cursor:default}
 .fun-tabs,.pomo-presets{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:2px;border-radius:999px;background:color-mix(in srgb,var(--theme-pill) 92%,transparent);border:1px solid color-mix(in srgb,var(--theme-toolbar-border) 70%,transparent)}
 .fun-tab,.pomo-preset{padding:2px 9px;border-radius:999px;font-size:11px;line-height:17px;font-weight:700;color:var(--theme-muted);transition:background .15s,color .15s,transform .12s;white-space:nowrap}
+.desk-view .fun-tab{padding:2px 6.5px;font-size:10.5px}
 .fun-tab:hover,.pomo-preset:hover{color:var(--theme-accent)}
 .fun-tab.is-active,.pomo-preset.is-active{background:var(--theme-fill-start);color:var(--theme-accent);box-shadow:0 1px 3px color-mix(in srgb,var(--theme-outline) 14%,transparent)}
 .fun-panel{flex:1;width:100%;max-width:268px;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;min-height:0;padding-top:3px}
@@ -106,6 +108,20 @@ header b{font-weight:650}
 .vital-pill.is-working{background:linear-gradient(135deg,var(--theme-progress-start),var(--theme-progress-end));color:#fff}
 .vital-uptime{font-size:10.5px;font-weight:650;color:var(--theme-muted);font-variant-numeric:tabular-nums}
 .ambient-panel{gap:8px;padding-top:6px}
+.media-panel{gap:5px;padding-top:6px}
+.media-head{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;max-width:248px;min-width:0}
+.media-title{font-size:12.5px;line-height:17px;font-weight:800;color:var(--theme-accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.media-artist{font-size:10.5px;line-height:15px;font-weight:650;color:var(--theme-muted);max-width:246px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.media-eq{display:inline-flex;align-items:flex-end;gap:2px;height:12px;flex:none}
+.media-eq i{display:block;width:2.5px;height:4px;border-radius:2px;background:var(--theme-progress-end);opacity:.45;transition:height .2s ease}
+.media-eq.is-playing i{opacity:1;animation:mediaEq .75s ease-in-out infinite}
+.media-eq.is-playing i:nth-child(2){animation-delay:.18s}
+.media-eq.is-playing i:nth-child(3){animation-delay:.36s}
+@keyframes mediaEq{0%,100%{height:4px}50%{height:12px}}
+.media-controls{gap:8px;margin-top:2px}
+.media-ctrl-btn{min-width:36px;padding:3px 10px;font-size:12px;line-height:17px}
+.media-play-btn{min-width:46px}
+.media-ctrl-btn:disabled{opacity:.42;cursor:default;transform:none}
 .ambient-presets{gap:4px}
 .ambient-btn.is-selected{border-color:var(--theme-progress-end);background:color-mix(in srgb,var(--theme-progress-start) 26%,var(--theme-pill));color:var(--theme-accent)}
 .ambient-btn.is-playing{box-shadow:0 0 0 2px color-mix(in srgb,var(--theme-progress-end) 32%,transparent)}
@@ -136,6 +152,8 @@ header b{font-weight:650}
 @keyframes walkSpriteBounce{0%,100%{transform:translateY(0) rotate(-.5deg)}50%{transform:translateY(-3px) rotate(.5deg)}}
 .widget.is-laser-watching .character img{animation:laserWatchHop .62s ease-in-out infinite}
 @keyframes laserWatchHop{0%,100%{transform:translateY(0) scale(1.03,.96)}45%{transform:translateY(-8px) scale(.97,1.04)}}
+.widget.is-music-dancing .character img{animation:musicDance 1.04s ease-in-out infinite}
+@keyframes musicDance{0%,100%{transform:translateY(0) rotate(-2.2deg) scale(1.015,.985)}25%{transform:translateY(-5px) rotate(0deg) scale(.985,1.022)}50%{transform:translateY(0) rotate(2.2deg) scale(1.015,.985)}75%{transform:translateY(-5px) rotate(0deg) scale(.985,1.022)}}
 .character.laser-pounce{animation:laserPounce .46s cubic-bezier(.22,.82,.35,1)}
 @keyframes laserPounce{0%{transform:scale(1.08,.88)}38%{transform:translateY(-26px) scale(.93,1.09)}74%{transform:translateY(3px) scale(1.06,.92)}100%{transform:none}}
 .widget.is-sleeping .character img{animation:breathe 7.6s ease-in-out infinite;filter:brightness(.93) saturate(.92) drop-shadow(0 2px 1px color-mix(in srgb,var(--theme-outline) 9%,transparent))}

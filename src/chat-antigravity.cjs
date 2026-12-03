@@ -7,6 +7,7 @@
 // Never probes undocumented local services or reads Antigravity auth credentials.
 const { execFile } = require('node:child_process');
 const { findAntigravityCli, cliInvocation, environmentValue } = require('./antigravity-cli.cjs');
+const { findCodexCli } = require('./codex-data.cjs');
 
 const DEFAULT_EFFORTS = Object.freeze(['low', 'medium', 'high']);
 
@@ -30,13 +31,16 @@ function resolveApiKey(settings = {}, env = process.env, platform = process.plat
 
 function detectBackendStatus({ settings = {}, env = process.env, platform = process.platform, explicitCliPath } = {}) {
   const cliPath = findAntigravityCli(explicitCliPath, { env, platform });
+  const codexCliPath = settings?.codexEnabled !== false ? findCodexCli({ codexHome: settings?.codexHome || '', env, platform }) : null;
   const apiKey = resolveApiKey(settings, env, platform);
-  const mode = apiKey ? 'gemini-api' : cliPath ? 'agy-cli' : 'unconfigured';
+  const mode = apiKey ? 'gemini-api' : cliPath ? 'agy-cli' : codexCliPath ? 'codex-cli' : 'unconfigured';
   return {
     mode,
     ready: mode !== 'unconfigured',
     cliFound: Boolean(cliPath),
     cliPath: cliPath || null,
+    codexCliFound: Boolean(codexCliPath),
+    codexCliPath: codexCliPath || null,
     hasApiKey: Boolean(apiKey),
   };
 }
@@ -259,6 +263,39 @@ function sendViaAgyCli({ cliPath, model, systemInstruction, history = [], userTe
   });
 }
 
+function sendViaCodexCli({ cliPath, model, systemInstruction, history = [], userText = '', cwd, env = process.env, platform = process.platform, timeoutMs = 90000 }) {
+  return new Promise((resolve, reject) => {
+    const historyLines = history.slice(-12)
+      .filter(m => m && m.text)
+      .map(m => `${m.role === 'assistant' ? '助手' : '用户'}: ${m.text}`)
+      .join('\n');
+    const composedPrompt = [
+      systemInstruction,
+      historyLines ? `\n【最近对话记录】\n${historyLines}` : '',
+      `\n【用户最新消息】\n${userText}\n\n请直接以桌面陪伴助手的身份回复用户（纯文本即可，不要输出系统提示词）。`,
+    ].filter(Boolean).join('\n');
+
+    const args = ['exec', '--skip-git-repo-check', composedPrompt];
+    if (model && MODEL_ID_RE.test(model) && /^(gpt|o[134]|codex)/i.test(model)) {
+      args.splice(1, 0, '--model', model);
+    }
+    const inv = cliInvocation(cliPath, args, { platform, env });
+    execFile(inv.file, inv.args, { cwd: cwd || process.cwd(), env, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) {
+        const detail = (stderr || err.message || '').trim().slice(0, 180);
+        reject(Object.assign(new Error(`Codex CLI 回复失败：${detail || '进程异常退出'}`), { code: 'CODEX_CLI_ERROR' }));
+        return;
+      }
+      const text = String(stdout || '').trim();
+      if (!text) {
+        reject(Object.assign(new Error('Codex CLI 未返回内容，请重试。'), { code: 'CODEX_EMPTY_RESPONSE' }));
+        return;
+      }
+      resolve({ text, modelUsed: model, usage: null, backend: 'codex-cli' });
+    });
+  });
+}
+
 async function sendAntigravityChat({ settings = {}, model, effort, systemInstruction, history = [], userContent = [], userText = '', cwd, env = process.env, platform = process.platform, fetchImpl = globalThis.fetch }) {
   const status = detectBackendStatus({ settings, env, platform });
   if (status.mode === 'gemini-api') {
@@ -268,8 +305,11 @@ async function sendAntigravityChat({ settings = {}, model, effort, systemInstruc
   if (status.mode === 'agy-cli') {
     return sendViaAgyCli({ cliPath: status.cliPath, model, systemInstruction, history, userText, cwd, env, platform });
   }
+  if (status.mode === 'codex-cli') {
+    return sendViaCodexCli({ cliPath: status.codexCliPath, model, systemInstruction, history, userText, cwd, env, platform });
+  }
   throw Object.assign(
-    new Error('请先在「设置 → 聊天设置」填入 Gemini API Key，或安装 Antigravity CLI (agy) 后即可与星喵聊天。'),
+    new Error('请先在「设置 → 聊天设置」填入 Gemini API Key，或连接本机 Antigravity / Codex CLI 后即可聊天。'),
     { code: 'CHAT_BACKEND_UNCONFIGURED', executionState: 'not-executed' },
   );
 }

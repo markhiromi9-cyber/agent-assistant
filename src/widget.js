@@ -623,6 +623,7 @@ const PARTICLE_PRESETS = {
   sparkle: { glyphs: ['✦', '🌿', '✧', '♥'], colors: ['#5db98f', '#89d4a9', '#b47be8', '#f4b441'], count: 8 },
   celebrate: { glyphs: ['✨', '★', '♥', '✦', '🎉'], colors: ['#e469a4', '#f4b441', '#6f64bf', '#55b992', '#64a8f2'], count: 13 },
   paw: { glyphs: ['🐾', '✦'], colors: ['#b47be8', '#d49ef0'], count: 1 },
+  notes: { glyphs: ['♪', '♫', '♬', '♩'], colors: ['#e469a4', '#7d68d6', '#56a8e8', '#b47be8'], count: 2 },
 };
 
 function spawnParticles(presetName = 'hearts', origin = null) {
@@ -857,9 +858,9 @@ $('weather-pomo-pill')?.addEventListener('click', event => {
 });
 
 function selectDeskTab(tabId) {
-  if (!['vitals', 'ambient', 'todo'].includes(tabId)) return;
+  if (!['vitals', 'media', 'ambient', 'todo'].includes(tabId)) return;
   activeDeskTab = tabId;
-  for (const id of ['vitals', 'ambient', 'todo']) {
+  for (const id of ['vitals', 'media', 'ambient', 'todo']) {
     const btn = $('desk-tab-' + id);
     const panel = $('desk-panel-' + id);
     const active = id === tabId;
@@ -975,6 +976,55 @@ function syncWanderPawTrail(active, fast = false) {
   }
 }
 
+let musicNoteTimer = null;
+function syncMusicNoteParticles(active) {
+  if (active && !musicNoteTimer) {
+    musicNoteTimer = setInterval(() => {
+      if (document.hidden || current?.settings?.musicSync === false || current?.media?.status !== 'playing') return;
+      const mirrored = $('widget').classList.contains('is-mirrored');
+      spawnParticles('notes', { x: mirrored ? 136 : 244, y: 274 });
+    }, 1450);
+  } else if (!active && musicNoteTimer) {
+    clearInterval(musicNoteTimer);
+    musicNoteTimer = null;
+  }
+}
+
+function renderMedia(value) {
+  const enabled = value?.settings?.musicSync !== false;
+  const media = value?.media || {};
+  const active = enabled && media.active === true;
+  const playing = active && media.status === 'playing';
+  const pill = $('weather-media-pill');
+  if (pill) {
+    pill.hidden = !playing;
+    if (playing) {
+      const label = media.title || media.appName || t('播放中');
+      pill.textContent = `🎵 ${label}`;
+      pill.title = [media.title, media.artist, media.appName].filter(Boolean).join(' · ') || t('正在播放音乐，点击切歌或暂停');
+    }
+  }
+  if ($('media-eq')) $('media-eq').classList.toggle('is-playing', playing);
+  if ($('media-title')) {
+    const title = active ? (media.title || media.appName || t('正在播放')) : t(enabled ? '暂无正在播放的音乐' : '系统音乐联动已关闭');
+    $('media-title').textContent = title;
+    $('media-title').title = title;
+  }
+  if ($('media-artist')) {
+    const sub = active
+      ? ([media.artist, media.appName].filter(Boolean).join(' · ') || t(playing ? '正在播放' : '已暂停'))
+      : t(enabled ? '打开网易云 / QQ音乐 / Spotify 即可联动' : '可在「设置 → 交互与声音」重新开启');
+    $('media-artist').textContent = sub;
+    $('media-artist').title = sub;
+  }
+  if ($('media-toggle')) {
+    $('media-toggle').textContent = playing ? '⏸' : '▶';
+    $('media-toggle').disabled = !active || media.canToggle === false;
+  }
+  if ($('media-prev')) $('media-prev').disabled = !active || media.canPrevious === false;
+  if ($('media-next')) $('media-next').disabled = !active || media.canNext === false;
+}
+
 function renderCompanionPresenceState(value) {
   const sleeping = value?.sleeping === true;
   const working = value?.agentActivity?.status === 'working';
@@ -982,12 +1032,15 @@ function renderCompanionPresenceState(value) {
   const laserChasing = laserActive && value?.laser?.phase === 'chasing';
   const laserWatching = laserActive && value?.laser?.phase === 'watching';
   const movingOnFoot = laserChasing || (value?.wandering?.active === true && !sleeping);
+  const musicDancing = value?.settings?.musicSync !== false && value?.media?.status === 'playing' && !sleeping && !laserActive && !movingOnFoot;
   $('widget').classList.toggle('is-sleeping', sleeping && !laserActive);
   $('widget').classList.toggle('is-agent-working', working && !sleeping && !laserActive);
   $('widget').classList.toggle('is-wandering', movingOnFoot);
   $('widget').classList.toggle('is-laser-watching', laserWatching);
+  $('widget').classList.toggle('is-music-dancing', musicDancing);
   syncWalkSpriteAnimation(value, movingOnFoot, laserChasing);
   syncWanderPawTrail(movingOnFoot, laserChasing);
+  syncMusicNoteParticles(musicDancing);
   const badge = $('maid-status-badge');
   if (!badge) return;
   if (fileDropHover) {
@@ -1019,9 +1072,21 @@ function renderDesk(value) {
     $('vital-uptime').textContent = formatUptime(v.uptimeSeconds);
     const pill = $('vital-agent-pill');
     const working = value.agentActivity?.status === 'working';
+    const listening = value.settings?.musicSync !== false && value.media?.status === 'playing';
     pill.classList.toggle('is-working', working);
-    pill.textContent = value.laser?.active ? t('🔴 追红点中') : working ? t('⚡ 工作中') : value.sleeping ? t('💤 打盹中') : value.wandering?.active ? t('🐾 溜达中') : t('✨ 待命中');
+    pill.textContent = value.laser?.active
+      ? t('🔴 追红点中')
+      : working
+        ? (value.agentActivity?.tool === 'Codex' ? t('⚡ Codex 工作中') : t('⚡ 工作中'))
+        : value.sleeping
+          ? t('💤 打盹中')
+          : value.wandering?.active
+            ? t('🐾 溜达中')
+            : listening
+              ? t('🎵 听歌中')
+              : t('✨ 待命中');
   }
+  renderMedia(value);
   renderAmbientUi();
   const listEl = $('todo-list');
   if (listEl) {
@@ -1093,6 +1158,17 @@ $('weather-ambient-pill')?.addEventListener('click', event => {
   event.stopPropagation();
   if (visibleBubblePages().includes('desk')) { setMode('desk'); selectDeskTab('ambient'); }
 });
+$('weather-media-pill')?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (visibleBubblePages().includes('desk')) { setMode('desk'); selectDeskTab('media'); }
+});
+for (const [id, cmd] of [['media-prev', 'previous'], ['media-toggle', 'toggle'], ['media-next', 'next']]) {
+  $(id)?.addEventListener('click', async event => {
+    event.stopPropagation();
+    await window.maid.funAction?.({ mode: 'media', command: cmd });
+    reveal();
+  });
+}
 $('todo-input')?.addEventListener('focus', () => clearTimeout(hideTimer));
 $('todo-input')?.addEventListener('blur', reveal);
 $('todo-form')?.addEventListener('submit', async event => {

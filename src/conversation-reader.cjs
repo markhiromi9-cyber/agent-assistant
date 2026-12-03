@@ -7,11 +7,12 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { defaultAntigravityRoots } = require('./antigravity-data.cjs');
+const { resolveCodexHome, readCodexSessionIndex, discoverCodexRollouts } = require('./codex-data.cjs');
 
 const LIST_LIMIT = 30;
 const PREFIX_BYTES = 64 * 1024;
 const TAIL_BYTES = 2 * 1024 * 1024;
-const validId = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/.test(value);
+const validId = value => typeof value === 'string' && /^(?:codex:)?[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/.test(value);
 const tokenNumber = value => Number.isSafeInteger(value) && value >= 0;
 const unavailable = reason => ({ status: 'unavailable', reason });
 
@@ -82,13 +83,17 @@ function readHookWorkspaces(dataDir) {
 }
 
 class ConversationReader {
-  constructor({ antigravityRoots = null, antigravityHome = null, dataDir = null, selectionFile = null,
-    filesystem = fsp, timeoutMs = 1500, selectionTimeoutMs = 2000 } = {}) {
+  constructor({ antigravityRoots = null, antigravityHome = null, codexHome = null, enableCodex = null, getSettings = null,
+    dataDir = null, selectionFile = null, filesystem = fsp, timeoutMs = 1500, selectionTimeoutMs = 2000 } = {}) {
     this.roots = Array.isArray(antigravityRoots)
       ? antigravityRoots.map(r => typeof r === 'string' ? { surface: 'Antigravity', dir: path.resolve(r) } : r)
       : antigravityHome
         ? [{ surface: 'Antigravity', dir: path.resolve(antigravityHome) }]
         : defaultAntigravityRoots();
+    const isolatedTest = Boolean(antigravityRoots || antigravityHome) && !codexHome && enableCodex !== true;
+    this.codexHomeOverride = codexHome ? path.resolve(codexHome) : null;
+    this.codexAllowed = !isolatedTest;
+    this.getSettings = typeof getSettings === 'function' ? getSettings : () => ({});
     this.dataDir = dataDir ? path.resolve(dataDir) : null;
     this.selectionFile = selectionFile ? path.resolve(selectionFile) : null;
     this.filesystem = filesystem;
@@ -129,6 +134,13 @@ class ConversationReader {
     return this.selectedId;
   }
 
+  _codexHome() {
+    if (!this.codexAllowed) return null;
+    const settings = this.getSettings() || {};
+    if (settings.codexEnabled === false && !this.codexHomeOverride) return null;
+    return this.codexHomeOverride || resolveCodexHome({ codexHome: settings.codexHome || '' });
+  }
+
   async _scanTranscripts() {
     const found = [];
     const seen = new Set();
@@ -145,13 +157,67 @@ class ConversationReader {
           const stat = await this.filesystem.stat(transcriptPath);
           if (stat.isFile()) {
             seen.add(entry.name);
-            found.push({ id: entry.name, rolloutPath: path.resolve(transcriptPath), surface: root.surface, mtimeMs: stat.mtimeMs, size: stat.size });
+            found.push({ id: entry.name, agent: 'antigravity', rolloutPath: path.resolve(transcriptPath), surface: root.surface, mtimeMs: stat.mtimeMs, size: stat.size });
           }
         } catch {}
       }
     }
+    const codexHome = this._codexHome();
+    if (codexHome) {
+      const codexFiles = await discoverCodexRollouts(codexHome, { maxAgeDays: 14, filesystem: this.filesystem });
+      for (const item of codexFiles) {
+        const namespacedId = `codex:${item.id}`;
+        if (!validId(namespacedId) || seen.has(namespacedId)) continue;
+        seen.add(namespacedId);
+        found.push({
+          id: namespacedId,
+          rawId: item.id,
+          agent: 'codex',
+          rolloutPath: path.resolve(item.filename),
+          surface: 'Codex',
+          mtimeMs: item.mtimeMs,
+          size: item.size,
+        });
+      }
+    }
     found.sort((a, b) => b.mtimeMs - a.mtimeMs || b.id.localeCompare(a.id));
     return found;
+  }
+
+  async _readCodexHeader(rolloutPath, rawId, indexMap) {
+    let cwd = '';
+    let fallbackTitle = indexMap?.get(rawId)?.title || '';
+    let handle;
+    try {
+      handle = await this.filesystem.open(rolloutPath, 'r');
+      const stat = await handle.stat();
+      const prefix = Buffer.alloc(Math.min(stat.size, PREFIX_BYTES));
+      const { bytesRead } = await handle.read(prefix, 0, prefix.length, 0);
+      const lines = prefix.subarray(0, bytesRead).toString('utf8').split('\n');
+      for (const line of lines) {
+        if (!line) continue;
+        if (line.includes('"session_meta"') || line.includes('"turn_context"')) {
+          try {
+            const parsed = JSON.parse(line);
+            const p = parsed?.payload || {};
+            if (!cwd && typeof p.cwd === 'string' && p.cwd.trim()) cwd = p.cwd.trim();
+          } catch {}
+        }
+        if (!fallbackTitle && line.includes('"response_item"') && line.includes('"user"')) {
+          try {
+            const parsed = JSON.parse(line);
+            const content = parsed?.payload?.content;
+            if (parsed?.payload?.role === 'user' && Array.isArray(content)) {
+              const textPart = content.find(c => typeof c?.text === 'string' && c.text.trim());
+              if (textPart) fallbackTitle = extractTitleFromUserContent(textPart.text) || '';
+            }
+          } catch {}
+        }
+        if (cwd && fallbackTitle) break;
+      }
+    } catch {}
+    finally { await handle?.close().catch(() => {}); }
+    return { cwd, title: plainTitle(fallbackTitle, rawId) };
   }
 
   async _readHeaderTitle(transcriptPath, fallbackId) {
@@ -182,12 +248,27 @@ class ConversationReader {
     const items = await this._scanTranscripts();
     const match = items.find(item => item.id === id);
     if (!match) return unavailable('selection-expired');
+    if (match.agent === 'codex') {
+      const codexHome = this._codexHome();
+      const indexMap = codexHome ? readCodexSessionIndex(codexHome) : null;
+      const meta = await this._readCodexHeader(match.rolloutPath, match.rawId || id.replace(/^codex:/, ''), indexMap);
+      return {
+        status: 'ready',
+        threadId: match.id,
+        agent: 'codex',
+        cwd: meta.cwd || '',
+        rolloutPath: match.rolloutPath,
+        surface: 'Codex',
+        title: `[Codex] ${meta.title}`,
+      };
+    }
     const hookMap = readHookWorkspaces(this.dataDir);
     const hookInfo = hookMap[id] || null;
     const title = await this._readHeaderTitle(match.rolloutPath, id);
     return {
       status: 'ready',
       threadId: match.id,
+      agent: 'antigravity',
       cwd: hookInfo?.cwd || '',
       rolloutPath: match.rolloutPath,
       surface: match.surface,
@@ -203,12 +284,24 @@ class ConversationReader {
     const selectedId = await this._selected();
     const items = await this._scanTranscripts();
     const hookMap = readHookWorkspaces(this.dataDir);
+    const codexHome = this._codexHome();
+    const codexIndex = codexHome ? readCodexSessionIndex(codexHome) : null;
     const limited = items.slice(0, LIST_LIMIT);
     const threads = await Promise.all(limited.map(async item => {
+      if (item.agent === 'codex') {
+        const meta = await this._readCodexHeader(item.rolloutPath, item.rawId || item.id.replace(/^codex:/, ''), codexIndex);
+        return {
+          id: item.id,
+          agent: 'codex',
+          title: `[Codex] ${meta.title}`,
+          workspaceLabel: meta.cwd ? workspaceLabel(meta.cwd) : 'Codex',
+        };
+      }
       const title = await this._readHeaderTitle(item.rolloutPath, item.id);
       const cwd = hookMap[item.id]?.cwd || '';
       return {
         id: item.id,
+        agent: 'antigravity',
         title: plainTitle(title, item.id),
         workspaceLabel: cwd ? workspaceLabel(cwd) : item.surface,
       };
@@ -296,7 +389,22 @@ class ConversationReader {
       if (offset > 0) lines.shift();
       for (let index = lines.length - 1; index >= 0; index--) {
         const line = lines[index];
-        if (!line || !line.includes('"PLANNER_RESPONSE"')) continue;
+        if (!line) continue;
+        if (checked.agent === 'codex') {
+          if (!line.includes('"token_count"')) continue;
+          try {
+            const entry = JSON.parse(line);
+            const info = entry?.payload?.type === 'token_count' ? entry.payload.info : null;
+            const last = info?.last_token_usage;
+            const usedTokens = tokenNumber(last?.input_tokens) ? last.input_tokens : (tokenNumber(last?.total_tokens) ? last.total_tokens : 0);
+            if (usedTokens <= 0) continue;
+            const windowTokens = tokenNumber(info?.model_context_window) && info.model_context_window > 0 ? info.model_context_window : 258400;
+            const used = Math.min(usedTokens, windowTokens);
+            return { status: 'ready', usedTokens: used, windowTokens, percent: (used / windowTokens) * 100 };
+          } catch {}
+          continue;
+        }
+        if (!line.includes('"PLANNER_RESPONSE"')) continue;
         try {
           const entry = JSON.parse(line);
           if (entry?.type !== 'PLANNER_RESPONSE') continue;

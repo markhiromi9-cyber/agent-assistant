@@ -19,6 +19,7 @@ app.whenReady().then(async () => {
   const demo = require('../src/demo.cjs');
   const { demoWeather } = require('../src/weather-service.cjs');
   const { demoVitals } = require('../src/system-vitals.cjs');
+  const { demoMedia } = require('../src/media-service.cjs');
   const { FunEngine } = require('../src/fun-engine.cjs');
   const { sanitize } = require('../src/settings.cjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-maid-smoke-data-'));
@@ -40,6 +41,8 @@ app.whenReady().then(async () => {
     weather: demoWeather('C'),
     fun: funEngine.snapshot(),
     vitals: demoVitals(),
+    media: demoMedia(),
+    codexMcp: { homeExists: true, installed: false, cliAvailable: true },
     agentActivity: { status: 'idle', tool: '', updatedAt: 0 },
     sleeping: false,
     wandering: { enabled: false, active: false, phase: 'paused', direction: 0 },
@@ -144,6 +147,9 @@ app.whenReady().then(async () => {
     weatherCondition: document.getElementById('weather-condition').textContent,
     hasQuotaView: Boolean(document.getElementById('quota-view')),
     hasLaserToggle: Boolean(document.getElementById('fun-laser-toggle')),
+    hasMediaTab: Boolean(document.getElementById('desk-tab-media')),
+    musicDancing: document.getElementById('widget').classList.contains('is-music-dancing'),
+    mediaPillVisible: !document.getElementById('weather-media-pill').hidden,
     themeChar: document.getElementById('widget').dataset.themeCharacter,
     bubbleHidden: document.getElementById('bubble').classList.contains('hidden-bubble'),
     bubbleOpacity: parseFloat(getComputedStyle(document.getElementById('bubble')).opacity),
@@ -153,6 +159,7 @@ app.whenReady().then(async () => {
   if (check.bubbleHidden || check.bubbleOpacity < 0.99) throw new Error('Bubble not visible: ' + JSON.stringify(check));
   if (check.hasQuotaView) throw new Error('Quota view should be completely removed!');
   if (!check.hasLaserToggle) throw new Error('Laser toggle button missing in Playground Pet panel!');
+  if (!check.hasMediaTab || !check.musicDancing || !check.mediaPillVisible) throw new Error('Music sync UI/dance check failed: ' + JSON.stringify(check));
   if (!/^\d{2}:\d{2}$/.test(check.clockTime) || !check.weatherTemp.includes('22')) {
     throw new Error('Time & weather view did not render: ' + JSON.stringify(check));
   }
@@ -162,11 +169,16 @@ app.whenReady().then(async () => {
     await new Promise(r => setTimeout(r, 400));
     fs.writeFileSync(path.join(screenshotDir, 'widget-weather.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
-    // Next page -> Desk Helper (desk)
+    // Next page -> Desk Helper (desk) + capture Music mini-player tab
     await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
     await waitUntil(widgetWin, `!document.getElementById('desk-view').hidden && document.getElementById('vital-cpu-val').textContent.includes('%')`);
     await new Promise(r => setTimeout(r, 350));
     fs.writeFileSync(path.join(screenshotDir, 'widget-desk.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('desk-tab-media').click(); true`);
+    await waitUntil(widgetWin, `!document.getElementById('desk-panel-media').hidden && document.getElementById('media-title').textContent.includes('Starlight')`);
+    await new Promise(r => setTimeout(r, 300));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-music.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
     // Next page -> Starcat Playground (fun)
     await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
@@ -273,9 +285,13 @@ app.whenReady().then(async () => {
     hasHydration: Boolean(document.getElementById('hydrationMinutes')),
     hasAutoWander: Boolean(document.getElementById('autoWander')),
     hasWanderSpeed: Boolean(document.getElementById('wanderSpeed')),
+    hasMusicSync: Boolean(document.getElementById('musicSync')),
+    hasCodexEnabled: Boolean(document.getElementById('codexEnabled')),
+    hasCodexHome: Boolean(document.getElementById('codexHome')),
+    hasCodexMcpBtn: Boolean(document.getElementById('codex-mcp-toggle')),
     hasQuotaCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 9 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || settingsCheck.hasQuotaCalibration) {
+  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 9 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {

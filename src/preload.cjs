@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('maid', {
   refreshWeather: () => ipcRenderer.invoke('refresh-weather'),
   funAction: payload => ipcRenderer.invoke('fun-action', payload),
   eatFiles: paths => ipcRenderer.invoke('eat-files', paths),
+  toggleCodexMcp: input => ipcRenderer.invoke('codex-mcp-toggle', input),
   getDroppedFilePaths: files => {
     const out = [];
     for (const file of Array.from(files || [])) {
