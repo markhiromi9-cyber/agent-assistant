@@ -1,7 +1,7 @@
 {
   "name": "antigravity-maid-widget",
-  "version": "0.6.1",
-  "description": "Antigravity 女仆桌面挂件 · 时间天气、桌面漫步、系统监控、白噪音电台、文件吞食与星喵游乐场",
+  "version": "0.7.0",
+  "description": "Antigravity 女仆桌面挂件 · 时间天气、逗猫激光笔、4 帧漫步、系统监控、白噪音电台与星喵游乐场",
   "main": "src/entry.cjs",
   "private": true,
   "license": "MIT",

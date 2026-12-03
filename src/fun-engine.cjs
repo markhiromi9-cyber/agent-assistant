@@ -175,6 +175,7 @@ function defaultPersisted(nowMs = Date.now()) {
     pats: 0,
     snacks: 0,
     filesEaten: 0,
+    laserCatches: 0,
     rpsWins: 0,
     rpsLosses: 0,
     rpsDraws: 0,
@@ -198,6 +199,7 @@ function sanitizePersisted(raw, nowMs = Date.now()) {
   base.pats = num(raw.pats);
   base.snacks = num(raw.snacks);
   base.filesEaten = num(raw.filesEaten);
+  base.laserCatches = num(raw.laserCatches);
   base.rpsWins = num(raw.rpsWins);
   base.rpsLosses = num(raw.rpsLosses);
   base.rpsDraws = num(raw.rpsDraws);
@@ -344,6 +346,7 @@ class FunEngine {
         pats: this.data.pats,
         snacks: this.data.snacks,
         filesEaten: this.data.filesEaten,
+        laserCatches: this.data.laserCatches,
         rpsWins: this.data.rpsWins,
         rpsLosses: this.data.rpsLosses,
         rpsDraws: this.data.rpsDraws,
@@ -568,6 +571,16 @@ class FunEngine {
     const snap = this.snapshot();
     this._emit();
     return { eaten: n, xpGain: n * 5, state: snap };
+  }
+
+  recordLaserCatch() {
+    this._rollDateIfNeeded();
+    this.data.laserCatches += 1;
+    this.data.xp += 3;
+    this._save();
+    const snap = this.snapshot();
+    this._emit();
+    return { catches: this.data.laserCatches, xpGain: 3, state: snap };
   }
 
   addTodo(text) {

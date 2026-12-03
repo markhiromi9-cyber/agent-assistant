@@ -8,8 +8,8 @@ const os = require('node:os');
 const http = require('node:http');
 const { StringDecoder } = require('node:string_decoder');
 
-const ACTIONS = ['show', 'hide', 'refresh', 'bounce', 'celebrate', 'feed', 'wander', 'settings'];
-const FUN_MODES = ['fortune', 'dice', 'coin', 'lunch', 'rps', 'feed', 'celebrate', 'pomodoro', 'ambient', 'todo', 'wander'];
+const ACTIONS = ['show', 'hide', 'refresh', 'bounce', 'celebrate', 'feed', 'wander', 'laser', 'settings'];
+const FUN_MODES = ['fortune', 'dice', 'coin', 'lunch', 'rps', 'feed', 'celebrate', 'pomodoro', 'ambient', 'todo', 'wander', 'laser'];
 const RPS_CHOICES = ['rock', 'paper', 'scissors'];
 const SNACKS = ['fish', 'catnip'];
 const AMBIENT_PRESETS = ['rain', 'ocean', 'fire', 'cafe', 'off'];
@@ -27,13 +27,13 @@ const TOOLS = [
   },
   {
     name: 'control_widget',
-    description: '控制本机 Antigravity 女仆挂件：show 显示、hide 隐藏、refresh 刷新、bounce 弹跳互动、celebrate 庆祝撒花、feed 投喂小鱼干、wander 切换桌面漫步、settings 打开设置。',
+    description: '控制本机 Antigravity 女仆挂件：show 显示、hide 隐藏、refresh 刷新、bounce 弹跳互动、celebrate 庆祝撒花、feed 投喂小鱼干、wander 切换桌面漫步、laser 切换逗猫激光笔、settings 打开设置。',
     inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ACTIONS } }, required: ['action'], additionalProperties: false },
     annotations: { title: '控制女仆挂件', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
     name: 'play_with_maid',
-    description: '与桌面星喵女仆互动娱乐：fortune 今日码农抽签、dice 掷骰子、coin 抛硬币、lunch 今天吃什么、rps 猜拳、feed 投喂小鱼干/猫薄荷、celebrate 撒花庆祝、pomodoro 番茄钟、ambient 专注白噪音、todo 添加气泡便签、wander 开启/暂停桌面漫步。',
+    description: '与桌面星喵女仆互动娱乐：fortune 今日码农抽签、dice 掷骰子、coin 抛硬币、lunch 今天吃什么、rps 猜拳、feed 投喂小鱼干/猫薄荷、celebrate 撒花庆祝、pomodoro 番茄钟、ambient 专注白噪音、todo 添加气泡便签、wander 开启/暂停桌面漫步、laser 开启/关闭逗猫激光笔。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -46,7 +46,7 @@ const TOOLS = [
         preset: { type: 'string', enum: AMBIENT_PRESETS, description: '仅 mode=ambient 时可选：rain / ocean / fire / cafe / off' },
         volume: { type: 'number', minimum: 0.05, maximum: 1, description: '仅 mode=ambient 时可选音量 (0.05–1)' },
         text: { type: 'string', minLength: 1, maxLength: 60, description: '仅 mode=todo 时必填，要记入气泡的待办内容' },
-        enabled: { type: 'boolean', description: '仅 mode=wander 时可选，true 开启漫步 / false 停下休息，省略则切换' },
+        enabled: { type: 'boolean', description: '仅 mode=wander 或 laser 时可选，true 开启 / false 关闭，省略则切换' },
         speed: { type: 'string', enum: WANDER_SPEEDS, description: '仅 mode=wander 时可选速度：slow / cozy / lively' },
       },
       required: ['mode'],
@@ -168,7 +168,7 @@ async function dispatch(message) {
     catch (error) { return reply(toolResult(error.message, true)); }
   }
   if (name === 'control_widget') {
-    if (!ACTIONS.includes(args.action) || Object.keys(args).some(key => key !== 'action')) return fail(-32602, 'action 必须为 show、hide、refresh、bounce、celebrate、feed、wander 或 settings。');
+    if (!ACTIONS.includes(args.action) || Object.keys(args).some(key => key !== 'action')) return fail(-32602, 'action 必须为 show、hide、refresh、bounce、celebrate、feed、wander、laser 或 settings。');
     try { return reply(toolResult(await desktopRequest('/action', { action: args.action }))); }
     catch (error) { return reply(toolResult(error.message, true)); }
   }

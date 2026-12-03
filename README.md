@@ -30,6 +30,9 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
   - Displays project/workspace name, real context window usage, Git uncommitted file count, and recorded compaction count.
 - **Window & Desktop Integration**:
   - Optional **Launch with Antigravity** (Windows background helper) and **Stay inside the Antigravity window** (follows Antigravity Desktop / IDE bounds and minimize/restore state).
+- **🔴 Red Laser Pointer / Cursor-Chase Toy (`v0.7.0`)**:
+  - Press **`Ctrl+Alt+L`**, click **🔴 Laser** in **Starcat Playground → 🐾 Pet**, toggle from the system tray, or trigger via MCP (`play_with_maid` / `control_widget`): spawns a glowing click-through neon-red laser dot under your cursor!
+  - Starcat sprints smoothly along your screen edge at up to `310 px/s` using her **4-frame walking cycle** (accelerated stride + trailing `🐾` paw prints), hops eagerly (`🔴 Lower it, meow!`) if you dangle the dot overhead, **pounces** with celebration sparkles + **+3 XP** when you lower it within reach, and automatically rests if the cursor stays still for 30 seconds.
 - **Autonomous Desktop Wandering + Custom 4-Frame Walk Cycle (`v0.6.1`)**:
   - Toggle **🐾 Autonomous Desktop Wandering** in **Settings → Interaction & Sound**, the system tray menu, or via MCP (`play_with_maid` / `control_widget`): Starcat stands up from her sitting pose into a bespoke **4-frame transparent walking animation** facing her real travel direction, with speed-matched stride cadence, trailing pastel `🐾` paw prints, and smooth sit-down transitions when resting.
   - Politely pauses the instant your mouse hovers over her or her bubble, rests after manual drags, and auto-pauses during sleep or stay-inside-window mode. Choose from **Slow**, **Cozy**, or **Lively** speeds.
@@ -48,7 +51,7 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
   - **Focus Pomodoro Timer (`25m / 15m / 5m`)**: Built-in countdown with progress bar, today's `🍅` counter, a live mini-pill on the Clock & Weather page while running, and a celebratory bounce + hydration reminder on finish.
 - **Native Antigravity Plugin (MCP + Lifecycle Hooks + Skill)**:
   - Ships in `plugins/antigravity-maid-widget/` with `plugin.json`, `mcp_config.json`, `hooks.json` (`SessionStart`, `PreInvocation`, `PostInvocation`, `Stop`), and `skills/antigravity-maid/SKILL.md`.
-  - Exposes **`get_widget_status`**, **`control_widget`** (`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `settings`), and **`play_with_maid`** (`fortune` / `dice` / `coin` / `lunch` / `rps` / `feed` / `celebrate` / `pomodoro`) directly inside Antigravity chat.
+  - Exposes **`get_widget_status`**, **`control_widget`** (`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `wander` / `laser` / `settings`), and **`play_with_maid`** (`fortune` / `dice` / `coin` / `lunch` / `rps` / `feed` / `celebrate` / `pomodoro` / `ambient` / `todo` / `wander` / `laser`) directly inside Antigravity chat.
   - Loopback-only control server (`127.0.0.1` + per-session random Bearer token in `~/.antigravity-maid-widget/control.json`).
 - **Configurable Bubble Pages & Optional Companion Chat**:
   - Reorder, hide, and star any of the 9 core bubble pages (**Clock & Weather**, **Desk Helper**, **Starcat Playground**, **Focus Pomodoro**, **Conversation**, **Today**, **This Week**, **Latest Turn**, **Maid's Note**) via drag-and-drop (SortableJS) or keyboard.
@@ -104,6 +107,7 @@ node scripts/install-plugin.cjs --uninstall
 | Show / hide | `Ctrl+Alt+M` |
 | Bounce | `Ctrl+Alt+Q` |
 | Toggle click-through | `Ctrl+Alt+Shift+M` |
+| Toggle red laser pointer toy | `Ctrl+Alt+L` |
 
 ## Testing & Building
 

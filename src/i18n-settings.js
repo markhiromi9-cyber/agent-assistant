@@ -93,6 +93,7 @@
     '显示 / 隐藏': 'Show / hide',
     '弹跳': 'Bounce',
     '切换鼠标穿透': 'Toggle click-through',
+    '逗猫激光笔': 'Laser pointer toy',
     '本地用量从 ~/.gemini/antigravity* 对话日志统计，Token 是用量而非账单金额。本周按本地时间周一至今汇总。没有数据时显示 --。': 'Local usage is aggregated from ~/.gemini/antigravity* transcripts. Tokens measure usage, not billing. Weekly totals start on Monday in local time. Missing data appears as --.',
     '数据读取均在本地完成；不读取凭证、不上传对话正文。': 'All telemetry is read locally; no credentials or prompt bodies are uploaded.',
     '此音效尚未在本机安装。': 'This sound is not installed on this device.',

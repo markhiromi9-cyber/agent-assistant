@@ -489,8 +489,11 @@ function render(value) {
   if (!walkSpritePlaying && $('maid-image').src !== value.characterUrl) $('maid-image').src = value.characterUrl;
   $('maid-image').alt = value.characterName || t('桌面女仆形象');
   $('widget').classList.toggle('is-mirrored', value.settings.mirror);
-  const walkFaceRight = value.wandering?.active === true && Array.isArray(value.walkUrls) && value.walkUrls.length > 0 && value.wandering.direction !== 0
-    ? value.wandering.direction > 0
+  const activeWalkDir = value.laser?.active && value.laser.direction !== 0
+    ? value.laser.direction
+    : (value.wandering?.active === true && value.wandering.direction !== 0 ? value.wandering.direction : 0);
+  const walkFaceRight = activeWalkDir !== 0 && Array.isArray(value.walkUrls) && value.walkUrls.length > 0
+    ? activeWalkDir > 0
     : value.settings.mirror;
   mirrorFlip?.setMirrored(walkFaceRight, { initial });
   $('widget').classList.toggle('is-corner-peeking', value.cornerDock?.peeking === true);
@@ -745,6 +748,15 @@ function renderFun(fun) {
       snacks: stats.snacks || 0,
       pomo: stats.pomodoroTotal || 0,
     });
+    if (stats.laserCatches > 0) {
+      $('pet-stats').title = t('已扑住激光小红点 {n} 次 🐾', { n: stats.laserCatches });
+    }
+  }
+  const laserBtn = $('fun-laser-toggle');
+  if (laserBtn) {
+    const on = current?.laser?.active === true;
+    laserBtn.classList.toggle('is-active', on);
+    laserBtn.textContent = t(on ? '⏹ 停红点' : '🔴 逗猫');
   }
 }
 
@@ -815,6 +827,10 @@ $('fun-feed-fish')?.addEventListener('click', async event => {
 $('fun-feed-catnip')?.addEventListener('click', async event => {
   event.stopPropagation();
   await window.maid.funAction?.({ mode: 'feed', snack: 'catnip' });
+});
+$('fun-laser-toggle')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'laser' });
 });
 for (const btn of document.querySelectorAll('.pomo-preset')) {
   btn.addEventListener('click', async event => {
@@ -904,12 +920,12 @@ function preloadWalkSprites(urls) {
   }
 }
 
-function syncWalkSpriteAnimation(value, wandering) {
+function syncWalkSpriteAnimation(value, movingOnFoot, sprinting = false) {
   const walkUrls = Array.isArray(value?.walkUrls) ? value.walkUrls.filter(Boolean) : [];
-  const shouldPlay = wandering && walkUrls.length > 0;
+  const shouldPlay = movingOnFoot && walkUrls.length > 0;
   $('widget').classList.toggle('has-walk-sprites', shouldPlay);
   const speedMap = { slow: 210, cozy: 155, lively: 115 };
-  const frameMs = speedMap[value?.settings?.wanderSpeed] || 155;
+  const frameMs = sprinting ? 95 : (speedMap[value?.settings?.wanderSpeed] || 155);
 
   if (shouldPlay) {
     if (!walkSpritePlaying || walkSpriteSpeedMs !== frameMs) {
@@ -937,37 +953,50 @@ function syncWalkSpriteAnimation(value, wandering) {
   }
 }
 
-function syncWanderPawTrail(active) {
-  if (active && !wanderPawTimer) {
+let wanderPawIntervalMs = 0;
+function syncWanderPawTrail(active, fast = false) {
+  const intervalMs = fast ? 520 : 960;
+  if (active && (!wanderPawTimer || wanderPawIntervalMs !== intervalMs)) {
+    clearInterval(wanderPawTimer);
+    wanderPawIntervalMs = intervalMs;
     wanderPawTimer = setInterval(() => {
-      if (document.hidden || current?.wandering?.active !== true) return;
+      const moving = current?.laser?.phase === 'chasing' || current?.wandering?.active === true;
+      if (document.hidden || !moving) return;
       const mirrored = $('widget').classList.contains('is-mirrored');
       const footX = mirrored ? 155 : 225;
-      const dir = current?.wandering?.direction || 1;
+      const dir = (current?.laser?.active ? current.laser.direction : current?.wandering?.direction) || 1;
       const trailOffset = dir > 0 ? -34 : 34;
       spawnParticles('paw', { x: footX + trailOffset, y: 446 });
-    }, 960);
+    }, intervalMs);
   } else if (!active && wanderPawTimer) {
     clearInterval(wanderPawTimer);
     wanderPawTimer = null;
+    wanderPawIntervalMs = 0;
   }
 }
 
 function renderCompanionPresenceState(value) {
   const sleeping = value?.sleeping === true;
   const working = value?.agentActivity?.status === 'working';
-  const wandering = value?.wandering?.active === true && !sleeping;
-  $('widget').classList.toggle('is-sleeping', sleeping);
-  $('widget').classList.toggle('is-agent-working', working && !sleeping);
-  $('widget').classList.toggle('is-wandering', wandering);
-  syncWalkSpriteAnimation(value, wandering);
-  syncWanderPawTrail(wandering, value?.wandering?.direction || 0);
+  const laserActive = value?.laser?.active === true;
+  const laserChasing = laserActive && value?.laser?.phase === 'chasing';
+  const laserWatching = laserActive && value?.laser?.phase === 'watching';
+  const movingOnFoot = laserChasing || (value?.wandering?.active === true && !sleeping);
+  $('widget').classList.toggle('is-sleeping', sleeping && !laserActive);
+  $('widget').classList.toggle('is-agent-working', working && !sleeping && !laserActive);
+  $('widget').classList.toggle('is-wandering', movingOnFoot);
+  $('widget').classList.toggle('is-laser-watching', laserWatching);
+  syncWalkSpriteAnimation(value, movingOnFoot, laserChasing);
+  syncWanderPawTrail(movingOnFoot, laserChasing);
   const badge = $('maid-status-badge');
   if (!badge) return;
   if (fileDropHover) {
     badge.textContent = t('🐟 丢给我吃掉？（移入回收站）');
     badge.hidden = false;
-  } else if (working) {
+  } else if (laserWatching) {
+    badge.textContent = t('🔴 放低一点喵！');
+    badge.hidden = false;
+  } else if (working && !laserActive) {
     badge.textContent = value.agentActivity?.tool ? t('⚡ {tool}…', { tool: value.agentActivity.tool }) : t('⚡ 思考工作中…');
     badge.hidden = false;
   } else {
@@ -991,7 +1020,7 @@ function renderDesk(value) {
     const pill = $('vital-agent-pill');
     const working = value.agentActivity?.status === 'working';
     pill.classList.toggle('is-working', working);
-    pill.textContent = working ? t('⚡ 工作中') : value.sleeping ? t('💤 打盹中') : value.wandering?.active ? t('🐾 溜达中') : t('✨ 待命中');
+    pill.textContent = value.laser?.active ? t('🔴 追红点中') : working ? t('⚡ 工作中') : value.sleeping ? t('💤 打盹中') : value.wandering?.active ? t('🐾 溜达中') : t('✨ 待命中');
   }
   renderAmbientUi();
   const listEl = $('todo-list');
@@ -1136,6 +1165,12 @@ window.maid.onFunEvent?.(event => {
   if (event.funTab) selectFunTab(event.funTab);
   if (event.deskTab) selectDeskTab(event.deskTab);
   if (event.particles) spawnParticles(event.particles);
+  if (event.kind === 'laser-pounce') {
+    $('character').classList.remove('laser-pounce');
+    void $('character').offsetWidth;
+    $('character').classList.add('laser-pounce');
+    setTimeout(() => $('character').classList.remove('laser-pounce'), 500);
+  }
   if (event.bounce) bounce(true);
   if (event.alarm) {
     for (const id of ['character', 'bubble-motion']) {

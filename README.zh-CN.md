@@ -29,6 +29,9 @@
   - 实时显示所属项目/工作区、真实上下文占用百分比、Git 未提交文件数与压缩次数。
 - **窗口跟随与内嵌**：
   - 支持 **跟随 Antigravity 桌面端** 自动启停与 **固定在 Antigravity 窗口内** 显示（随主窗口移动、最小化与恢复）。
+- **🔴 逗猫激光笔 / 追鼠标玩耍（`v0.7.0` 新增）**：
+  - 按 **`Ctrl+Alt+L`**、在「星喵游乐场 → 🐾 养成」点 **🔴 逗猫**、在系统托盘切换，或通过 Antigravity MCP 一键开启：鼠标光标处立即亮起透明鼠标穿透的霓虹小红点！
+  - 星喵会自动切换为 **4 帧加速小跑动画** 沿屏幕底边平滑追逐红点（加速猫爪印尾迹）；若把红点举在头顶够不着，星喵会踮脚仰望提示「🔴 放低一点喵！」；把红点放低后触发**跳跃扑抓**撒花并获得 **+3 亲密度 XP**（累计命中次数持久化保存），鼠标静止 30 秒后自动收起休息。
 - **🐾 桌面自主漫步模式 + 专属 4 帧走路动画（`v0.6.1` 升级）**：
   - 支持在 **设置 → 交互与声音**、系统托盘右键菜单或 Antigravity MCP 一键开启；开启漫步后星喵会从坐姿切换为**专属 4 帧站立迈步透明动画**，严格朝实际行走方向迈步并按三档速度自适应步频、飘落 `🐾` 小猫爪印，停下休息时自动切回坐姿。
   - **礼貌避让不打扰**：鼠标移到星喵或气泡上时立刻原地停步方便点击阅读，拖动后静静停留再出发，进入打盹或窗口内模式时自动暂停；支持 `悠闲散步 / 适中溜达 / 活泼小跑` 三档速度。
@@ -46,7 +49,7 @@
   - **专注番茄钟（`25m / 15m / 5m`）**：倒计时进度条与今日番茄计数（`🍅 × N`），切回时间天气页时自动显示迷你角标，计时结束自动弹跳撒花并提醒喝水护眼。
 - **原生 Antigravity 插件（MCP + Hooks + Skill）**：
   - 内置 `plugins/antigravity-maid-widget/`，包含 `plugin.json`、`mcp_config.json`、`hooks.json`（`SessionStart` / `PreInvocation` / `PostInvocation` / `Stop`）与 `SKILL.md`。
-  - 提供 **`get_widget_status`**、**`control_widget`**（`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `settings`）以及全新的 **`play_with_maid`** 娱乐工具，可在 Antigravity 对话中直接让星喵抽签、掷骰子、选午饭、猜拳、喂小鱼干、开番茄钟或撒花庆祝。
+  - 提供 **`get_widget_status`**、**`control_widget`**（`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `wander` / `laser` / `settings`）以及 **`play_with_maid`** 娱乐工具，可在 Antigravity 对话中直接让星喵抽签、掷骰子、选午饭、猜拳、喂小鱼干、开番茄钟、自主漫步、逗猫激光笔或撒花庆祝。
   - 本地仅监听 `127.0.0.1` 回环地址并使用每次启动随机生成的 Bearer Token（保存在 `~/.antigravity-maid-widget/control.json`）。
 - **气泡自由排序与伴侣聊天**：
   - 9 页核心气泡（**时间与天气**、**桌面小助手**、**星喵游乐场**、**专注番茄钟**、**对话状态**、**今日用量**、**本周用量**、**最近一轮**、**女仆台词**）支持拖拽排序（SortableJS）、单独隐藏与星标设启动默认页；内置可选的桌宠聊天与长期记忆管理面板。
@@ -101,6 +104,7 @@ node scripts/install-plugin.cjs --uninstall
 | 显示 / 隐藏 | `Ctrl+Alt+M` |
 | 触发弹跳 | `Ctrl+Alt+Q` |
 | 切换鼠标穿透 | `Ctrl+Alt+Shift+M` |
+| 开关逗猫激光笔 | `Ctrl+Alt+L` |
 
 ## 测试与打包
 

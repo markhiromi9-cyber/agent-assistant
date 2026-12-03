@@ -42,6 +42,7 @@ app.whenReady().then(async () => {
     agentActivity: { status: 'idle', tool: '', updatedAt: 0 },
     sleeping: false,
     wandering: { enabled: false, active: false, phase: 'paused', direction: 0 },
+    laser: { active: false, phase: 'idle', direction: 0 },
     demo: true,
     version: require('../package.json').version,
     characters,
@@ -74,6 +75,10 @@ app.whenReady().then(async () => {
     else if (payload.mode === 'pomodoro-start') funEngine.startPomodoro({ minutes: payload.minutes });
     else if (payload.mode === 'pomodoro-pause') funEngine.pausePomodoro();
     else if (payload.mode === 'pomodoro-reset') funEngine.resetPomodoro();
+    else if (payload.mode === 'laser') {
+      const next = payload.enabled === undefined ? !demoState.laser.active : payload.enabled === true;
+      demoState.laser = { active: next, phase: next ? 'watching' : 'idle', direction: 0 };
+    }
     demoState.fun = funEngine.snapshot();
     return { ok: true, fun: demoState.fun };
   });
@@ -137,6 +142,7 @@ app.whenReady().then(async () => {
     weatherTemp: document.getElementById('weather-temp').textContent,
     weatherCondition: document.getElementById('weather-condition').textContent,
     hasQuotaView: Boolean(document.getElementById('quota-view')),
+    hasLaserToggle: Boolean(document.getElementById('fun-laser-toggle')),
     themeChar: document.getElementById('widget').dataset.themeCharacter,
     bubbleHidden: document.getElementById('bubble').classList.contains('hidden-bubble'),
     bubbleOpacity: parseFloat(getComputedStyle(document.getElementById('bubble')).opacity),
@@ -145,6 +151,7 @@ app.whenReady().then(async () => {
   if (check.themeChar !== 'starcat-fragile') throw new Error('Theme mismatch: ' + JSON.stringify(check));
   if (check.bubbleHidden || check.bubbleOpacity < 0.99) throw new Error('Bubble not visible: ' + JSON.stringify(check));
   if (check.hasQuotaView) throw new Error('Quota view should be completely removed!');
+  if (!check.hasLaserToggle) throw new Error('Laser toggle button missing in Playground Pet panel!');
   if (!/^\d{2}:\d{2}$/.test(check.clockTime) || !check.weatherTemp.includes('22')) {
     throw new Error('Time & weather view did not render: ' + JSON.stringify(check));
   }
@@ -187,6 +194,31 @@ app.whenReady().then(async () => {
     demoState.wandering = { enabled: false, active: false, phase: 'paused', direction: 0 };
     widgetWin.webContents.send('state', demoState);
   }
+
+  // Verify laser chase visual states (watching badge + chasing 4-frame sprint)
+  demoState.laser = { active: true, phase: 'watching', direction: 1 };
+  widgetWin.webContents.send('state', demoState);
+  const watchOk = await waitUntil(widgetWin, `document.getElementById('widget').classList.contains('is-laser-watching') && !document.getElementById('maid-status-badge').hidden`);
+  if (!watchOk) throw new Error('Laser watching state did not activate badge/class');
+  demoState.laser = { active: true, phase: 'chasing', direction: -1 };
+  widgetWin.webContents.send('state', demoState);
+  const chaseOk = await waitUntil(widgetWin, `document.getElementById('widget').classList.contains('has-walk-sprites') && document.getElementById('maid-image').src.includes('starcat-fragile-walk-')`);
+  if (!chaseOk) throw new Error('Laser chasing state did not activate 4-frame sprint');
+  demoState.laser = { active: false, phase: 'idle', direction: 0 };
+  widgetWin.webContents.send('state', demoState);
+
+  // Verify laser-dot.html loads cleanly with zero console errors
+  const laserWin = new BrowserWindow({
+    width: 44, height: 44, show: false, transparent: true, frame: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, offscreen: true },
+  });
+  laserWin.webContents.on('console-message', event => {
+    if (event.level === 'error' || event.level === 'warning') errors.push(`laser(${event.level}): ${event.message}`);
+  });
+  await laserWin.loadFile(path.join(root, 'src', 'laser-dot.html'));
+  const laserDotReady = await laserWin.webContents.executeJavaScript(`Boolean(document.querySelector('.dot') && document.querySelector('.ring'))`);
+  if (!laserDotReady) throw new Error('laser-dot.html failed to render dot & ring');
+  laserWin.destroy();
 
   // 2. Test settings window (settings.html)
   const settingsWin = new BrowserWindow({

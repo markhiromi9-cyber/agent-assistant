@@ -19,6 +19,7 @@ const { WeatherService, demoWeather } = require('./weather-service.cjs');
 const { FunEngine } = require('./fun-engine.cjs');
 const { SystemVitalsMonitor, demoVitals } = require('./system-vitals.cjs');
 const { WanderEngine } = require('./wander-engine.cjs');
+const { LaserChaseEngine } = require('./laser-chase.cjs');
 
 app.setName('antigravity-maid-widget');
 const demoMode = process.argv.includes('--demo');
@@ -33,7 +34,7 @@ let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
 
-let widget, settingsWindow, chatWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, wanderEngine, timer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let widget, settingsWindow, chatWindow, laserWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, wanderEngine, laserEngine, timer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
 let agentActivity = { status: 'idle', tool: '', updatedAt: 0 };
 let lastHighLoadNoticeAt = 0;
 let pointerHovered = false;
@@ -88,6 +89,9 @@ function sendFunEvent(payload) {
 function currentWandering() {
   return wanderEngine ? wanderEngine.state() : { enabled: settings.autoWander === true, active: false, phase: 'paused', direction: 0 };
 }
+function currentLaser() {
+  return laserEngine ? laserEngine.state() : { active: false, phase: 'idle', direction: 0 };
+}
 function state() {
   const characters = library.list();
   const active = characters.find(item => item.id === settings.activeCharacterId && item.available) || characters.find(item => item.id === library.defaultId);
@@ -100,6 +104,7 @@ function state() {
     agentActivity,
     sleeping: isSleeping(),
     wandering: currentWandering(),
+    laser: currentLaser(),
     demo: demoMode, version: app.getVersion(), characters, followSupported, followError: t(followError),
     windowContainment: windowModeState(), cornerDock: dock, visualPose: visualPoseState(dock),
     activeCharacterId: active.id, characterUrl: active.url, walkUrls: active.walkUrls || [], characterName: i18n.characterName(active),
@@ -451,6 +456,7 @@ function updateTray() {
         { label: t('开始 25 分钟专注 🍅'), click: () => handleFunCommand({ mode: 'pomodoro', minutes: 25, switchPage: 'pomodoro' }) },
         { label: t('开启雨声白噪音 🌧️'), click: () => handleFunCommand({ mode: 'ambient', preset: 'rain', switchPage: 'desk' }) },
         { label: t('🐾 桌面自主漫步'), type: 'checkbox', checked: settings.autoWander, enabled: !settings.stayInAntigravityWindow, click: i => updateSettings({ autoWander: i.checked }) },
+        { label: t('🔴 逗猫激光笔 · Ctrl+Alt+L'), type: 'checkbox', checked: currentLaser().active, click: i => setLaserMode(i.checked) },
         { label: t('庆祝撒花 ✨'), click: () => handleFunCommand({ mode: 'celebrate' }) },
       ],
     },
@@ -460,6 +466,7 @@ function updateTray() {
     { type: 'separator' },
     { label: t('鼠标穿透 · Ctrl+Alt+Shift+M'), type: 'checkbox', checked: settings.clickThrough, click: i => updateSettings({ clickThrough: i.checked }) },
     { label: t('🐾 桌面自主漫步'), type: 'checkbox', checked: settings.autoWander, enabled: !settings.stayInAntigravityWindow, click: i => updateSettings({ autoWander: i.checked }) },
+    { label: t('🔴 逗猫激光笔 · Ctrl+Alt+L'), type: 'checkbox', checked: currentLaser().active, click: i => setLaserMode(i.checked) },
     { label: t('始终置顶'), type: 'checkbox', checked: settings.alwaysOnTop, click: i => updateSettings({ alwaysOnTop: i.checked }) },
     { label: t('仅在 Antigravity 窗口内显示'), type: 'checkbox', checked: settings.stayInAntigravityWindow, click: i => updateSettings({ stayInAntigravityWindow: i.checked }) },
     { label: t('重置位置'), click: resetPosition },
@@ -515,7 +522,7 @@ async function importCharacterFiles(paths) {
   return result;
 }
 function show() { widgetManuallyHidden = false; if (windowMode) windowMode.show(); else { widget.show(); widget.moveTop(); } broadcast(); }
-function hide() { widgetManuallyHidden = true; if (windowMode) windowMode.hide(); else widget.hide(); broadcast(); }
+function hide() { if (laserEngine?.active) setLaserMode(false, { silent: true }); widgetManuallyHidden = true; if (windowMode) windowMode.hide(); else widget.hide(); broadcast(); }
 function resetPosition() {
   cancelPose(true); drag = null;
   if (windowMode?.enabled) {
@@ -611,6 +618,81 @@ async function eatFiles(paths) {
   sendFunEvent({ kind: 'file-eat', particles: 'hearts', bounce: true, notice: msg });
   return { ok: true, trashed, xpGain: res.xpGain, message: msg };
 }
+function openLaserDotWindow() {
+  if (laserWindow && !laserWindow.isDestroyed()) {
+    laserWindow.showInactive();
+    return laserWindow;
+  }
+  const cursor = screen.getCursorScreenPoint();
+  const win = new BrowserWindow({
+    x: Math.round(cursor.x - 22),
+    y: Math.round(cursor.y - 22),
+    width: 44,
+    height: 44,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    focusable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    backgroundColor: '#00000000',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  laserWindow = win;
+  win.setIgnoreMouseEvents(true);
+  try { win.setAlwaysOnTop(true, 'screen-saver'); } catch {}
+  win.once('closed', () => { if (laserWindow === win) laserWindow = null; });
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed() && laserEngine?.active) win.showInactive();
+  });
+  void win.loadFile(path.join(__dirname, 'laser-dot.html')).catch(() => {});
+  return win;
+}
+function closeLaserDotWindow() {
+  if (laserWindow && !laserWindow.isDestroyed()) {
+    try { laserWindow.destroy(); } catch {}
+  }
+  laserWindow = null;
+}
+function setLaserMode(enabled, { silent = false } = {}) {
+  const next = enabled === true;
+  if (!laserEngine) return currentLaser();
+  if (next) {
+    if (!widget || widget.isDestroyed()) return currentLaser();
+    show();
+    laserEngine.start();
+    openLaserDotWindow();
+    updateTray();
+    broadcastWidgetState();
+    if (!silent) {
+      sendFunEvent({
+        kind: 'laser-on',
+        particles: 'stars',
+        bounce: true,
+        notice: t('🔴 逗猫激光笔已开启！晃动鼠标逗星喵吧（Ctrl+Alt+L 关闭）'),
+      });
+    }
+  } else {
+    const wasActive = laserEngine.active;
+    laserEngine.stop('manual');
+    closeLaserDotWindow();
+    if (wasActive && widget && !widget.isDestroyed() && !windowMode?.enabled) {
+      const b = widget.getBounds();
+      settings.position = { x: b.x, y: b.y };
+      try { save(); } catch {}
+    }
+    updateTray();
+    broadcastWidgetState();
+    if (!silent && wasActive) {
+      sendFunEvent({ kind: 'laser-off', notice: t('🔴 逗猫激光笔已收起，星喵喘口气喵～') });
+    }
+  }
+  return currentLaser();
+}
+
 function openSettings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) { settingsWindow.show(); settingsWindow.focus(); return; }
   const created = new BrowserWindow({
@@ -844,6 +926,11 @@ function handleFunCommand(input = {}) {
       sendFunEvent({ kind: 'wander', particles: nextEnabled ? 'stars' : undefined, bounce: nextEnabled, notice: msg });
       return { ok: true, enabled: nextEnabled, speed: settings.wanderSpeed, wandering: currentWandering(), message: msg };
     }
+    case 'laser': {
+      const nextEnabled = typeof input.enabled === 'boolean' ? input.enabled : !currentLaser().active;
+      const laserState = setLaserMode(nextEnabled);
+      return { ok: true, active: laserState.active, laser: laserState };
+    }
     default:
       throw new Error(t('未知娱乐操作'));
   }
@@ -858,6 +945,7 @@ function action(name) {
     case 'celebrate': return handleFunCommand({ mode: 'celebrate' });
     case 'feed': return handleFunCommand({ mode: 'feed', snack: 'fish' });
     case 'wander': return handleFunCommand({ mode: 'wander' });
+    case 'laser': return handleFunCommand({ mode: 'laser' });
     case 'settings': openSettings(); break;
     default: throw new Error(t('未知操作'));
   }
@@ -1088,7 +1176,7 @@ async function startControl() {
         const character = state();
         reply(200, JSON.stringify({
           ...snapshot, weather: currentWeather(), fun: currentFun(), vitals: currentVitals(),
-          agentActivity, sleeping: isSleeping(), wandering: currentWandering(), visible: widget.isVisible(), demo: demoMode,
+          agentActivity, sleeping: isSleeping(), wandering: currentWandering(), laser: currentLaser(), visible: widget.isVisible(), demo: demoMode,
           version: app.getVersion(), activeCharacterId: character.activeCharacterId, characterName: character.characterName,
           characterCount: character.characters.length, followAntigravity: settings.followAntigravity, followSupported, followError,
           stayInAntigravityWindow: settings.stayInAntigravityWindow, windowContainment: windowModeState(),
@@ -1200,11 +1288,12 @@ else {
     globalShortcut.register('Control+Alt+M', () => widget.isVisible() ? hide() : show());
     globalShortcut.register('Control+Alt+Q', () => action('bounce'));
     globalShortcut.register('Control+Alt+Shift+M', () => updateSettings({ clickThrough: !settings.clickThrough }));
+    globalShortcut.register('Control+Alt+L', () => setLaserMode(!currentLaser().active));
     await startControl(); show(); schedule(); scheduleHydration(); refresh();
     wanderEngine = new WanderEngine({
       getBounds: () => (widget && !widget.isDestroyed() ? widget.getBounds() : null),
       getArea: bounds => (bounds ? screen.getDisplayMatching(bounds).workArea : screen.getPrimaryDisplay().workArea),
-      isAllowed: () => !quitting && !drag && !appearancePreview && !cornerPeekPreview && !pointerHovered &&
+      isAllowed: () => !quitting && !drag && !appearancePreview && !cornerPeekPreview && !pointerHovered && !laserEngine?.active &&
         widget && !widget.isDestroyed() && widget.isVisible() && !settings.stayInAntigravityWindow && !isSleeping(),
       getSpeed: () => settings.wanderSpeed || 'cozy',
       onStep: ({ x, y, area }) => {
@@ -1226,6 +1315,57 @@ else {
       },
     });
     wanderEngine.setEnabled(settings.autoWander === true);
+    laserEngine = new LaserChaseEngine({
+      getCursor: () => {
+        const pt = screen.getCursorScreenPoint();
+        if (laserWindow && !laserWindow.isDestroyed()) {
+          laserWindow.setBounds({ x: Math.round(pt.x - 22), y: Math.round(pt.y - 22), width: 44, height: 44 });
+        }
+        return pt;
+      },
+      getBounds: () => {
+        if (!widget || widget.isDestroyed()) return null;
+        return windowMode?.enabled ? { ...windowMode.getBounds(), ...dimensions() } : widget.getBounds();
+      },
+      getArea: (bounds, cursor) => {
+        if (windowMode?.enabled) return windowMode.getArea();
+        const pt = cursor || (bounds ? { x: bounds.x, y: bounds.y } : null);
+        return pt ? screen.getDisplayNearestPoint(pt).workArea : screen.getPrimaryDisplay().workArea;
+      },
+      isAllowed: () => !quitting && !drag && !appearancePreview && !cornerPeekPreview &&
+        widget && !widget.isDestroyed() && widget.isVisible(),
+      onStep: ({ x, y, area }) => {
+        if (quitting || !widget || widget.isDestroyed() || drag) return;
+        if (windowMode?.enabled) windowMode.moveTo(x, y);
+        else setWidgetPosition(x, y);
+        const nextMirror = mirrorForBounds({ x, y, ...dimensions() }, area);
+        if (nextMirror !== settings.mirror) {
+          settings.mirror = nextMirror;
+          broadcastWidgetState();
+        }
+      },
+      onPounce: () => {
+        if (quitting) return;
+        const res = funEngine ? funEngine.recordLaserCatch() : { catches: 1, xpGain: 3 };
+        sendFunEvent({
+          kind: 'laser-pounce',
+          particles: 'celebrate',
+          bounce: true,
+          notice: t('🔴 扑住红点啦！第 {n} 次命中 🐾 (+{xp} XP)', { n: res.catches, xp: res.xpGain }),
+        });
+      },
+      onPhaseChange: () => {
+        if (!quitting) broadcastWidgetState();
+      },
+      onAutoStop: () => {
+        closeLaserDotWindow();
+        updateTray();
+        if (!quitting) {
+          broadcastWidgetState();
+          sendFunEvent({ kind: 'laser-off', notice: t('红点不动啦，星喵先休息一下喵～') });
+        }
+      },
+    });
     if (!demoMode) {
       if (weatherService) {
         weatherService.start();
@@ -1275,6 +1415,8 @@ app.on('before-quit', event => {
   funEngine?.close();
   vitalsMonitor?.close();
   wanderEngine?.close();
+  laserEngine?.close();
+  closeLaserDotWindow();
   clearInterval(hydrationTimer); clearTimeout(agentActivityTimer);
   quitting = true; clearInterval(timer); clearTimeout(stateRefreshTimer); windowMode?.close(); stopStateWatch?.(); desktopMonitor?.stop(); globalShortcut.unregisterAll(); source?.close(); controlServer?.close();
   if (ownsControl) try { fs.unlinkSync(path.join(dataDir, 'control.json')); } catch {}
