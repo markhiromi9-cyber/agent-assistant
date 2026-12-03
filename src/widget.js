@@ -1247,9 +1247,9 @@ for (const btn of document.querySelectorAll('[data-desk-tab]')) {
 }
 
 function selectToolsTab(tabId) {
-  if (!['clipboard', 'typing'].includes(tabId)) return;
+  if (!['clipboard', 'typing', 'ocr'].includes(tabId)) return;
   activeToolsTab = tabId;
-  for (const id of ['clipboard', 'typing']) {
+  for (const id of ['clipboard', 'typing', 'ocr']) {
     const btn = $('tools-tab-' + id);
     const panel = $('tools-panel-' + id);
     const active = id === tabId;
@@ -1306,6 +1306,18 @@ function renderClipboard(value) {
       await window.maid.funAction?.({ mode: 'clip-copy', id: item.id });
       reveal();
     });
+    const trBtn = document.createElement('button');
+    trBtn.type = 'button';
+    trBtn.className = 'clip-tr';
+    trBtn.textContent = '🌐';
+    trBtn.title = t('翻译此条');
+    trBtn.setAttribute('aria-label', trBtn.title);
+    trBtn.addEventListener('click', async event => {
+      event.stopPropagation();
+      selectToolsTab('ocr');
+      await window.maid.funAction?.({ mode: 'ocr-translate', clipId: item.id });
+      reveal();
+    });
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'clip-del';
@@ -1317,7 +1329,7 @@ function renderClipboard(value) {
       await window.maid.funAction?.({ mode: 'clip-remove', id: item.id });
       reveal();
     });
-    row.append(pin, textBtn, del);
+    row.append(pin, textBtn, trBtn, del);
     listEl.append(row);
   }
 }
@@ -1361,10 +1373,55 @@ function renderTyping(value) {
   if ($('typing-reset')) $('typing-reset').disabled = !enabled || !(Number(data.todayKeys) > 0);
 }
 
+function renderOcr(value) {
+  const box = $('ocr-result');
+  if (!box) return;
+  const o = value?.ocr || {};
+  const busy = o.busy === true;
+  const hasSource = Boolean(o.sourceText);
+  const hasTranslated = Boolean(o.translatedText);
+  const hasError = Boolean(o.error);
+
+  const emptyEl = $('ocr-empty');
+  const metaEl = $('ocr-meta');
+  const srcEl = $('ocr-source');
+  const trEl = $('ocr-translated');
+
+  const showEmpty = !busy && !hasSource && !hasTranslated && !hasError;
+  if (emptyEl) emptyEl.hidden = !showEmpty;
+  if (metaEl) {
+    let metaText = '';
+    if (o.phase === 'recognizing') metaText = t('🔍 正在调用 Windows 原生 OCR 识别…');
+    else if (o.phase === 'translating') metaText = t('🌐 正在极速翻译…');
+    else if (hasError) metaText = t(o.error);
+    else if (hasTranslated && o.directionLabel) {
+      const prov = o.provider === 'google' ? 'Google' : o.provider === 'mymemory' ? 'MyMemory' : '';
+      metaText = prov ? `${o.directionLabel} · ${prov}` : o.directionLabel;
+    } else if (hasSource) {
+      metaText = o.ocrLanguage ? `OCR · ${o.ocrLanguage}` : 'Windows OCR';
+    }
+    metaEl.textContent = metaText;
+    metaEl.classList.toggle('is-error', hasError && !busy);
+    metaEl.hidden = !metaText;
+  }
+  if (srcEl) {
+    srcEl.textContent = o.sourceText || '';
+    srcEl.hidden = !hasSource;
+  }
+  if (trEl) {
+    trEl.textContent = o.translatedText || '';
+    trEl.hidden = !hasTranslated;
+  }
+  if ($('ocr-copy-src')) $('ocr-copy-src').disabled = !hasSource;
+  if ($('ocr-do-tr')) $('ocr-do-tr').disabled = busy || !hasSource;
+  if ($('ocr-copy-tr')) $('ocr-copy-tr').disabled = !hasTranslated;
+}
+
 function renderTools(value) {
   if (!value) return;
   renderClipboard(value);
   renderTyping(value);
+  renderOcr(value);
 }
 
 for (const btn of document.querySelectorAll('[data-tools-tab]')) {
@@ -1378,6 +1435,34 @@ $('clip-clear')?.addEventListener('click', async event => {
 $('typing-reset')?.addEventListener('click', async event => {
   event.stopPropagation();
   await window.maid.funAction?.({ mode: 'typing-reset' });
+  reveal();
+});
+$('ocr-snip-btn')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'ocr-snip', translate: false });
+});
+$('ocr-snip-tr-btn')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'ocr-snip', translate: true });
+});
+$('ocr-clip-btn')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'ocr-translate', fromClipboard: true });
+  reveal();
+});
+$('ocr-do-tr')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'ocr-translate' });
+  reveal();
+});
+$('ocr-copy-src')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'ocr-copy', which: 'source' });
+  reveal();
+});
+$('ocr-copy-tr')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'ocr-copy', which: 'translated' });
   reveal();
 });
 for (const btn of document.querySelectorAll('.ambient-btn')) {

@@ -22,6 +22,7 @@ app.whenReady().then(async () => {
   const { demoMedia } = require('../src/media-service.cjs');
   const { demoClipboard } = require('../src/clipboard-history.cjs');
   const { demoTyping } = require('../src/typing-rhythm.cjs');
+  const { demoOcr } = require('../src/ocr-service.cjs');
   const { FunEngine } = require('../src/fun-engine.cjs');
   const { sanitize } = require('../src/settings.cjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-maid-smoke-data-'));
@@ -46,6 +47,7 @@ app.whenReady().then(async () => {
     media: demoMedia(),
     clipboard: demoClipboard(),
     typing: demoTyping(),
+    ocr: demoOcr(),
     codexMcp: { homeExists: true, installed: false, cliAvailable: true },
     agentActivity: { status: 'idle', tool: '', updatedAt: 0 },
     sleeping: false,
@@ -196,6 +198,11 @@ app.whenReady().then(async () => {
     await new Promise(r => setTimeout(r, 300));
     fs.writeFileSync(path.join(screenshotDir, 'widget-typing.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('tools-tab-ocr').click(); true`);
+    await waitUntil(widgetWin, `!document.getElementById('tools-panel-ocr').hidden && document.getElementById('ocr-translated').textContent.includes('截屏取字')`);
+    await new Promise(r => setTimeout(r, 300));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-ocr.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
     // Next page -> Starcat Playground (fun)
     await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
     await waitUntil(widgetWin, `!document.getElementById('fun-view').hidden && document.getElementById('fortune-tier').textContent.length > 0`);
@@ -294,6 +301,19 @@ app.whenReady().then(async () => {
   if (!laserDotReady) throw new Error('laser-dot.html failed to render dot, ring, burst & triggerCatch');
   laserWin.destroy();
 
+  // Verify snip-overlay.html loads cleanly with zero console errors
+  const snipWin = new BrowserWindow({
+    width: 640, height: 360, show: false, transparent: true, frame: false,
+    webPreferences: { preload: path.join(root, 'src', 'snip-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, offscreen: true },
+  });
+  snipWin.webContents.on('console-message', event => {
+    if (event.level === 'error' || event.level === 'warning') errors.push(`snip(${event.level}): ${event.message}`);
+  });
+  await snipWin.loadFile(path.join(root, 'src', 'snip-overlay.html'));
+  const snipReady = await snipWin.webContents.executeJavaScript(`Boolean(document.getElementById('selection') && document.getElementById('hint') && typeof window.snip?.submit === 'function')`);
+  if (!snipReady) throw new Error('snip-overlay.html failed to initialize overlay UI & preload');
+  snipWin.destroy();
+
   // 2. Test settings window (settings.html)
   const settingsWin = new BrowserWindow({
     width: 560, height: 780, show: false, useContentSize: true, backgroundColor: '#f7f4ff',
@@ -321,12 +341,13 @@ app.whenReady().then(async () => {
     hasMusicSync: Boolean(document.getElementById('musicSync')),
     hasClipboardHistory: Boolean(document.getElementById('clipboardHistory')),
     hasTypingRhythm: Boolean(document.getElementById('typingRhythm')),
+    hasOcrAutoTranslate: Boolean(document.getElementById('ocrAutoTranslate')),
     hasCodexEnabled: Boolean(document.getElementById('codexEnabled')),
     hasCodexHome: Boolean(document.getElementById('codexHome')),
     hasCodexMcpBtn: Boolean(document.getElementById('codex-mcp-toggle')),
     hasQuotaCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 10 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasClipboardHistory || !settingsCheck.hasTypingRhythm || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
+  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 10 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasClipboardHistory || !settingsCheck.hasTypingRhythm || !settingsCheck.hasOcrAutoTranslate || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {

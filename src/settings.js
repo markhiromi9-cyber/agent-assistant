@@ -74,7 +74,7 @@ function renderLanguage(settings) {
     $('language-feedback').classList.toggle('has-error', languageError);
   }
 }
-const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','petParticles','fileEater','idleSleep','musicSync','clipboardHistory','typingRhythm','codexEnabled','autoWander','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
+const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','petParticles','fileEater','idleSleep','musicSync','clipboardHistory','typingRhythm','ocrAutoTranslate','codexEnabled','autoWander','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
 const numbers = ['scale','opacity','refreshSeconds','autoHideSeconds','hydrationMinutes'];
 const peekPercentages = ['peekBottomPercent','peekSidePercent'];
 let current, phrasesEdited = false;

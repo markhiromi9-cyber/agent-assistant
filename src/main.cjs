@@ -1,10 +1,11 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, dialog, shell, powerMonitor, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, dialog, shell, powerMonitor, clipboard, desktopCapturer } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const { pathToFileURL } = require('node:url');
 const i18n = require('./i18n.js');
 const { t } = i18n;
 const { readSettings, writeSettings, sanitize, widgetDimensions, constrainPosition, snapBounds, mirrorForBounds, bottomCorner, cornerPeekOffset, projectVisualBounds } = require('./settings.cjs');
@@ -24,6 +25,8 @@ const { MediaService, demoMedia } = require('./media-service.cjs');
 const { codexMcpStatus, installCodexMcp } = require('./codex-data.cjs');
 const { ClipboardHistoryManager, demoClipboard } = require('./clipboard-history.cjs');
 const { TypingRhythmService, demoTyping } = require('./typing-rhythm.cjs');
+const { OcrService, demoOcr } = require('./ocr-service.cjs');
+const { TranslateService } = require('./translate-service.cjs');
 
 app.setName('agent-assistant');
 const demoMode = process.argv.includes('--demo');
@@ -38,10 +41,26 @@ let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
 
-let widget, settingsWindow, chatWindow, laserWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, clipboardManager, typingService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let widget, settingsWindow, chatWindow, laserWindow, snipWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, clipboardManager, typingService, ocrService, translateService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
 let demoMediaState = demoMedia();
 let demoClipboardItems = demoClipboard();
 let demoTypingState = demoTyping();
+let demoOcrState = demoOcr();
+let snipSession = null;
+let ocrState = {
+  available: process.platform === 'win32',
+  busy: false,
+  phase: 'idle',
+  sourceText: '',
+  translatedText: '',
+  sourceLang: '',
+  targetLang: '',
+  directionLabel: '',
+  ocrLanguage: '',
+  provider: '',
+  error: '',
+  updatedAt: 0,
+};
 let lastObservedCodexTurnAt = null;
 let codexWorkingActive = false;
 let agentActivity = { status: 'idle', tool: '', updatedAt: 0 };
@@ -115,6 +134,10 @@ function currentTyping() {
   if (demoMode) return { ...demoTypingState };
   return typingService ? typingService.snapshot() : { enabled: settings.typingRhythm !== false, available: process.platform === 'win32', kpm: 0, todayKeys: 0, totalKeys: 0, peakKpm: 0, level: 'idle', labelZh: '☕ 休息待机', labelEn: '☕ Idle', bars: new Array(12).fill(0) };
 }
+function currentOcr() {
+  if (demoMode) return { ...demoOcrState };
+  return { ...ocrState };
+}
 function currentCodexMcp() {
   try { return codexMcpStatus({ codexHome: settings.codexHome || '' }); }
   catch { return { homeExists: false, installed: false, configPath: '', codexHome: '', cliAvailable: false }; }
@@ -141,6 +164,7 @@ function state() {
     media: currentMedia(),
     clipboard: currentClipboard(),
     typing: currentTyping(),
+    ocr: currentOcr(),
     codexMcp: currentCodexMcp(),
     agentActivity,
     sleeping: isSleeping(),
@@ -511,11 +535,15 @@ function updateTray() {
         { label: t('开启雨声白噪音 🌧️'), click: () => handleFunCommand({ mode: 'ambient', preset: 'rain', switchPage: 'desk' }) },
         { label: t('🎵 播放 / 暂停音乐'), click: () => void handleFunCommand({ mode: 'media', command: 'toggle' }) },
         { label: t('⏭ 下一首音乐'), click: () => void handleFunCommand({ mode: 'media', command: 'next' }) },
+        { label: t('📸 区域截图取字 · Ctrl+Alt+O'), click: () => void startScreenOcr({ autoTranslate: false }) },
+        { label: t('🌐 区域截图翻译 · Ctrl+Alt+T'), click: () => void startScreenOcr({ autoTranslate: true }) },
         { label: t('🐾 桌面自主漫步'), type: 'checkbox', checked: settings.autoWander, enabled: !settings.stayInAntigravityWindow, click: i => updateSettings({ autoWander: i.checked }) },
         { label: t('🔴 逗猫激光笔 · Ctrl+Alt+L'), type: 'checkbox', checked: currentLaser().active, click: i => setLaserMode(i.checked) },
         { label: t('庆祝撒花 ✨'), click: () => handleFunCommand({ mode: 'celebrate' }) },
       ],
     },
+    { label: t('📸 区域截图取字 · Ctrl+Alt+O'), click: () => void startScreenOcr({ autoTranslate: false }) },
+    { label: t('🌐 区域截图翻译 · Ctrl+Alt+T'), click: () => void startScreenOcr({ autoTranslate: true }) },
     { label: t('桌宠聊天'), click: openChatManager },
     { label: t('切换形象'), submenu: characterMenuItems() },
     { label: t('设置'), click: openSettings },
@@ -769,6 +797,367 @@ function setLaserMode(enabled, { silent = false } = {}) {
   return currentLaser();
 }
 
+function cleanupSnipFile(filePath) {
+  if (!filePath) return;
+  try { fs.unlinkSync(filePath); } catch {}
+}
+
+function closeSnipWindow() {
+  if (snipWindow && !snipWindow.isDestroyed()) {
+    try { snipWindow.destroy(); } catch {}
+  }
+  snipWindow = null;
+  if (snipSession?.tmpPath) {
+    cleanupSnipFile(snipSession.tmpPath);
+    snipSession.tmpPath = null;
+  }
+  snipSession = null;
+}
+
+function setOcrState(patch) {
+  ocrState = { ...ocrState, ...patch, updatedAt: Date.now() };
+  broadcastWidgetState();
+}
+
+async function runTranslate(rawText, { target = 'auto', switchBubble = true, autoNotice = true } = {}) {
+  const text = String(rawText || '').trim();
+  if (!text) {
+    sendFunEvent({ kind: 'ocr', notice: t('没有可翻译的文本喵～') });
+    return { ok: false, error: 'empty' };
+  }
+  if (demoMode) {
+    demoOcrState = { ...demoOcr(), sourceText: text };
+    broadcastWidgetState();
+    sendFunEvent({
+      kind: 'ocr-done',
+      switchPage: switchBubble ? 'tools' : undefined,
+      toolsTab: switchBubble ? 'ocr' : undefined,
+      particles: 'stars',
+      notice: t('🌐 翻译完成（{dir}）', { dir: demoOcrState.directionLabel }),
+    });
+    return { ok: true, ocr: currentOcr() };
+  }
+  if (!translateService) translateService = new TranslateService();
+  setOcrState({
+    busy: true,
+    phase: 'translating',
+    sourceText: text,
+    error: '',
+  });
+  if (switchBubble) {
+    show();
+    sendFunEvent({ kind: 'ocr-progress', switchPage: 'tools', toolsTab: 'ocr' });
+  }
+  const res = await translateService.translate(text, { target });
+  if (!res.ok) {
+    setOcrState({ busy: false, phase: 'error', error: res.error || t('翻译失败，请稍后重试') });
+    if (autoNotice) sendFunEvent({ kind: 'ocr-error', notice: res.error || t('翻译服务暂不可用，请检查网络后重试') });
+    return res;
+  }
+  setOcrState({
+    busy: false,
+    phase: 'ready',
+    sourceText: res.sourceText,
+    translatedText: res.translatedText,
+    sourceLang: res.sourceLang,
+    targetLang: res.targetLang,
+    directionLabel: res.directionLabel,
+    provider: res.provider,
+    error: '',
+  });
+  if (autoNotice) {
+    sendFunEvent({
+      kind: 'ocr-done',
+      switchPage: switchBubble ? 'tools' : undefined,
+      toolsTab: switchBubble ? 'ocr' : undefined,
+      particles: 'stars',
+      notice: t('🌐 翻译完成（{dir}）', { dir: res.directionLabel }),
+    });
+  }
+  return res;
+}
+
+async function recognizeClipboardImageAndMaybeTranslate({ translate = true } = {}) {
+  if (!ocrService || process.platform !== 'win32') return null;
+  let img = null;
+  try { img = clipboard.readImage(); } catch {}
+  if (!img || img.isEmpty()) return null;
+  const tmpPath = path.join(os.tmpdir(), `ag-clip-ocr-${crypto.randomUUID()}.png`);
+  try {
+    fs.writeFileSync(tmpPath, img.toPNG());
+    setOcrState({ busy: true, phase: 'recognizing', translatedText: '', error: '' });
+    show();
+    sendFunEvent({ kind: 'ocr-progress', switchPage: 'tools', toolsTab: 'ocr' });
+    const res = await ocrService.recognizeFile(tmpPath);
+    if (!res.ok || !res.text) {
+      const errMsg = res.error === 'no-ocr-language'
+        ? t('未检测到 Windows OCR 语言包，请在系统设置添加中文或英文语言包')
+        : t('未在剪贴板图片中识别到文字');
+      setOcrState({ busy: false, phase: 'error', error: errMsg });
+      sendFunEvent({ kind: 'ocr-error', notice: errMsg });
+      return { ok: false, error: errMsg };
+    }
+    try { clipboard.writeText(res.text); } catch {}
+    clipboardManager?.capture(res.text);
+    funEngine?.pet({ count: 2 });
+    setOcrState({
+      busy: translate,
+      phase: translate ? 'translating' : 'ready',
+      sourceText: res.text,
+      translatedText: '',
+      ocrLanguage: res.language || '',
+      error: '',
+    });
+    if (translate) return await runTranslate(res.text, { switchBubble: true, autoNotice: true });
+    sendFunEvent({
+      kind: 'ocr-done',
+      switchPage: 'tools',
+      toolsTab: 'ocr',
+      particles: 'stars',
+      bounce: true,
+      notice: t('📸 已从剪贴板图片识别 {n} 字并复制！', { n: res.text.length }),
+    });
+    return { ok: true, text: res.text };
+  } finally {
+    cleanupSnipFile(tmpPath);
+  }
+}
+
+async function startScreenOcr({ autoTranslate = false } = {}) {
+  if (demoMode) {
+    demoOcrState = demoOcr();
+    broadcastWidgetState();
+    show();
+    sendFunEvent({
+      kind: 'ocr-done',
+      switchPage: 'tools',
+      toolsTab: 'ocr',
+      particles: 'stars',
+      bounce: true,
+      notice: autoTranslate ? t('🌐 截屏识别并翻译完成！（演示）') : t('📸 截屏识别完成并已复制到剪贴板！（演示）'),
+    });
+    return { ok: true, demo: true, ocr: currentOcr() };
+  }
+  if (process.platform !== 'win32') {
+    const msg = t('截图取字目前仅支持 Windows 10/11 原生 OCR');
+    sendFunEvent({ kind: 'ocr-error', notice: msg });
+    return { ok: false, error: msg };
+  }
+  if (snipWindow && !snipWindow.isDestroyed()) {
+    closeSnipWindow();
+  }
+  if (laserEngine?.active) setLaserMode(false, { silent: true });
+  wanderEngine?.pauseFor(8000);
+  if (!ocrService) ocrService = new OcrService();
+
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor) || screen.getPrimaryDisplay();
+  const sf = display.scaleFactor || 1;
+  const physRect = typeof screen.dipToScreenRect === 'function'
+    ? screen.dipToScreenRect(null, display.bounds)
+    : {
+      x: Math.round(display.bounds.x * sf),
+      y: Math.round(display.bounds.y * sf),
+      width: Math.round(display.bounds.width * sf),
+      height: Math.round(display.bounds.height * sf),
+    };
+
+  let frozenImage = null;
+  let tmpPath = null;
+  let imageUrl = '';
+
+  // 1. Try hardware-accelerated Electron desktopCapturer first
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: Math.max(1, physRect.width), height: Math.max(1, physRect.height) },
+    });
+    const match = sources.find(s => String(s.display_id) === String(display.id)) || sources[0];
+    if (match && match.thumbnail && !match.thumbnail.isEmpty()) {
+      const sz = match.thumbnail.getSize();
+      if (sz.width >= 32 && sz.height >= 32) {
+        frozenImage = match.thumbnail;
+        tmpPath = path.join(os.tmpdir(), `ag-snip-${crypto.randomUUID()}.png`);
+        fs.writeFileSync(tmpPath, frozenImage.toPNG());
+        imageUrl = pathToFileURL(tmpPath).href;
+      }
+    }
+  } catch {}
+
+  // 2. Fallback to DPI-aware Win32 CopyFromScreen in OCR worker
+  if (!imageUrl) {
+    const candidate = path.join(os.tmpdir(), `ag-snip-${crypto.randomUUID()}.png`);
+    try {
+      const cap = await ocrService.captureScreen({
+        x: physRect.x, y: physRect.y, width: physRect.width, height: physRect.height, outPath: candidate,
+      });
+      if (cap?.ok && fs.existsSync(candidate)) {
+        tmpPath = candidate;
+        imageUrl = pathToFileURL(candidate).href;
+      }
+    } catch {}
+  }
+
+  const session = {
+    id: crypto.randomUUID(),
+    displayBounds: { ...display.bounds },
+    physRect,
+    scaleFactor: sf,
+    frozenImage,
+    tmpPath,
+    autoTranslate: autoTranslate === true || settings.ocrAutoTranslate === true,
+  };
+  snipSession = session;
+
+  const win = new BrowserWindow({
+    x: display.bounds.x,
+    y: display.bounds.y,
+    width: display.bounds.width,
+    height: display.bounds.height,
+    frame: false,
+    transparent: !imageUrl,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    show: false,
+    backgroundColor: imageUrl ? '#100c1e' : '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'snip-preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  snipWindow = win;
+  secureWindow(win);
+  try { win.setAlwaysOnTop(true, 'screen-saver'); } catch {}
+  win.once('closed', () => {
+    if (snipWindow === win) snipWindow = null;
+    if (snipSession === session) {
+      cleanupSnipFile(session.tmpPath);
+      snipSession = null;
+    }
+  });
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed() || snipSession !== session) return;
+    win.webContents.send('snip-init', {
+      imageUrl,
+      autoTranslate: session.autoTranslate,
+      locale: settings.language,
+      scaleFactor: session.scaleFactor,
+    });
+    win.setBounds(display.bounds);
+    win.show();
+    win.focus();
+  });
+  await win.loadFile(path.join(__dirname, 'snip-overlay.html'));
+  return { ok: true, capturing: true };
+}
+
+async function finishSnipSelection(session, rect) {
+  const { frozenImage, tmpPath, physRect } = session;
+  // Release session ownership before destroying snipWindow so its closed handler doesn't unlink early
+  snipSession = null;
+  if (snipWindow && !snipWindow.isDestroyed()) {
+    try { snipWindow.destroy(); } catch {}
+  }
+  snipWindow = null;
+
+  const rx = Math.max(0, Math.min(0.999, Number(rect?.rx) || 0));
+  const ry = Math.max(0, Math.min(0.999, Number(rect?.ry) || 0));
+  const rw = Math.max(0.002, Math.min(1 - rx, Number(rect?.rw) || 0));
+  const rh = Math.max(0.002, Math.min(1 - ry, Number(rect?.rh) || 0));
+  const shouldTranslate = rect?.translate === true;
+
+  setOcrState({ busy: true, phase: 'recognizing', translatedText: '', error: '' });
+  show();
+  sendFunEvent({ kind: 'ocr-progress', switchPage: 'tools', toolsTab: 'ocr' });
+
+  let cropPath = null;
+  try {
+    let ocrRes = null;
+    if (frozenImage && !frozenImage.isEmpty()) {
+      const sz = frozenImage.getSize();
+      const cx = Math.max(0, Math.min(sz.width - 4, Math.floor(rx * sz.width)));
+      const cy = Math.max(0, Math.min(sz.height - 4, Math.floor(ry * sz.height)));
+      const cw = Math.max(4, Math.min(sz.width - cx, Math.ceil(rw * sz.width)));
+      const ch = Math.max(4, Math.min(sz.height - cy, Math.ceil(rh * sz.height)));
+      cropPath = path.join(os.tmpdir(), `ag-snip-crop-${crypto.randomUUID()}.png`);
+      fs.writeFileSync(cropPath, frozenImage.crop({ x: cx, y: cy, width: cw, height: ch }).toPNG());
+      ocrRes = await ocrService.recognizeFile(cropPath);
+    } else if (tmpPath && fs.existsSync(tmpPath)) {
+      ocrRes = await ocrService.recognizeFile(tmpPath, { rect: { rx, ry, rw, rh } });
+    } else {
+      await new Promise(resolve => setTimeout(resolve, 90));
+      cropPath = path.join(os.tmpdir(), `ag-snip-live-${crypto.randomUUID()}.png`);
+      const cap = await ocrService.captureScreen({
+        x: Math.round(physRect.x + rx * physRect.width),
+        y: Math.round(physRect.y + ry * physRect.height),
+        width: Math.max(8, Math.round(rw * physRect.width)),
+        height: Math.max(8, Math.round(rh * physRect.height)),
+        outPath: cropPath,
+      });
+      if (!cap?.ok) throw new Error(t('截屏失败，请重试'));
+      ocrRes = await ocrService.recognizeFile(cropPath);
+    }
+
+    if (!ocrRes?.ok) {
+      const errMsg = ocrRes?.error === 'no-ocr-language'
+        ? t('未检测到 Windows OCR 语言包，请在系统设置添加中文或英文语言包')
+        : t('识别文字失败，请重试');
+      setOcrState({ busy: false, phase: 'error', error: errMsg });
+      sendFunEvent({ kind: 'ocr-error', notice: errMsg });
+      return;
+    }
+
+    if (!ocrRes.text) {
+      const emptyMsg = t('未在所选区域识别到文字喵～');
+      setOcrState({ busy: false, phase: 'ready', sourceText: '', translatedText: '', error: emptyMsg });
+      sendFunEvent({ kind: 'ocr-empty', notice: emptyMsg });
+      return;
+    }
+
+    try { clipboard.writeText(ocrRes.text); } catch {}
+    clipboardManager?.capture(ocrRes.text);
+    funEngine?.pet({ count: 2 });
+    setOcrState({
+      busy: shouldTranslate,
+      phase: shouldTranslate ? 'translating' : 'ready',
+      sourceText: ocrRes.text,
+      translatedText: '',
+      ocrLanguage: ocrRes.language || '',
+      directionLabel: '',
+      provider: '',
+      error: '',
+    });
+
+    if (shouldTranslate) {
+      await runTranslate(ocrRes.text, { switchBubble: true, autoNotice: true });
+    } else {
+      sendFunEvent({
+        kind: 'ocr-done',
+        switchPage: 'tools',
+        toolsTab: 'ocr',
+        particles: 'stars',
+        bounce: true,
+        notice: t('📸 已识别 {n} 字并复制到剪贴板！(+2 XP)', { n: ocrRes.text.length }),
+      });
+    }
+  } catch (err) {
+    const msg = err?.message || t('截屏取字未完成，请重试');
+    setOcrState({ busy: false, phase: 'error', error: msg });
+    sendFunEvent({ kind: 'ocr-error', notice: msg });
+  } finally {
+    cleanupSnipFile(tmpPath);
+    cleanupSnipFile(cropPath);
+  }
+}
+
 function openSettings() {
   if (settingsWindow && !settingsWindow.isDestroyed()) { settingsWindow.show(); settingsWindow.focus(); return; }
   const created = new BrowserWindow({
@@ -852,7 +1241,7 @@ function secureWindow(win) {
   win.webContents.on('will-navigate', event => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
 }
-function handleFunCommand(input = {}) {
+async function handleFunCommand(input = {}) {
   if (!funEngine) throw new Error(t('娱乐引擎尚未就绪'));
   const mode = String(input.mode || input.type || '');
   switch (mode) {
@@ -1075,6 +1464,48 @@ function handleFunCommand(input = {}) {
       const typing = typingService ? typingService.resetToday() : currentTyping();
       return { ok: true, typing };
     }
+    case 'ocr-snip': {
+      return startScreenOcr({ autoTranslate: input.translate === true });
+    }
+    case 'ocr-translate': {
+      if (input.fromClipboard === true && !demoMode) {
+        const imgTry = await recognizeClipboardImageAndMaybeTranslate({ translate: true });
+        if (imgTry) return imgTry;
+        let clipText = '';
+        try { clipText = clipboard.readText(); } catch {}
+        return runTranslate(clipText, { target: input.target || 'auto', switchBubble: true, autoNotice: true });
+      }
+      const clipHit = input.clipId
+        ? (demoMode ? demoClipboardItems.find(it => it.id === input.clipId)?.text : clipboardManager?.items?.find(it => it.id === input.clipId)?.text)
+        : null;
+      const targetText = typeof input.text === 'string' && input.text.trim()
+        ? input.text.trim()
+        : (clipHit || currentOcr().sourceText || '');
+      return runTranslate(targetText, { target: input.target || 'auto', switchBubble: true, autoNotice: true });
+    }
+    case 'ocr-copy': {
+      const cur = currentOcr();
+      const text = input.which === 'translated' ? cur.translatedText : cur.sourceText;
+      if (!text) return { ok: false };
+      if (!demoMode) {
+        try { clipboard.writeText(text); } catch { return { ok: false }; }
+        clipboardManager?.capture(text);
+      }
+      sendFunEvent({
+        kind: 'clipboard',
+        notice: t(input.which === 'translated' ? '📋 已复制译文到剪贴板！' : '📋 已复制原文到剪贴板！'),
+      });
+      return { ok: true };
+    }
+    case 'ocr-clear': {
+      if (demoMode) {
+        demoOcrState = { ...demoOcrState, phase: 'idle', sourceText: '', translatedText: '', directionLabel: '', error: '' };
+        broadcastWidgetState();
+        return { ok: true };
+      }
+      setOcrState({ busy: false, phase: 'idle', sourceText: '', translatedText: '', sourceLang: '', targetLang: '', directionLabel: '', error: '' });
+      return { ok: true };
+    }
     default:
       throw new Error(t('未知娱乐操作'));
   }
@@ -1090,6 +1521,8 @@ function action(name) {
     case 'feed': return handleFunCommand({ mode: 'feed', snack: 'fish' });
     case 'wander': return handleFunCommand({ mode: 'wander' });
     case 'laser': return handleFunCommand({ mode: 'laser' });
+    case 'ocr': return startScreenOcr({ autoTranslate: false });
+    case 'ocr-translate': return startScreenOcr({ autoTranslate: true });
     case 'settings': openSettings(); break;
     default: throw new Error(t('未知操作'));
   }
@@ -1311,6 +1744,14 @@ function setupIpc() {
     if (pointerHovered) wanderEngine?.pauseFor(1200);
     if (!settings.clickThrough && !drag) widget.setIgnoreMouseEvents(!inside, { forward: true });
   });
+  ipcMain.on('snip-cancel', event => {
+    if (!snipWindow || snipWindow.isDestroyed() || event.sender !== snipWindow.webContents) return;
+    closeSnipWindow();
+  });
+  ipcMain.on('snip-submit', (event, rect) => {
+    if (!snipWindow || snipWindow.isDestroyed() || event.sender !== snipWindow.webContents || !snipSession) return;
+    void finishSnipSelection(snipSession, rect);
+  });
 }
 
 async function startControl() {
@@ -1328,7 +1769,7 @@ async function startControl() {
         const character = state();
         reply(200, JSON.stringify({
           ...snapshot, weather: currentWeather(), fun: currentFun(), vitals: currentVitals(), media: currentMedia(),
-          typing: currentTyping(), clipboardCount: currentClipboard().length,
+          typing: currentTyping(), clipboardCount: currentClipboard().length, ocrAvailable: process.platform === 'win32',
           codexMcp: currentCodexMcp(),
           agentActivity, sleeping: isSleeping(), wandering: currentWandering(), laser: currentLaser(), visible: widget.isVisible(), demo: demoMode,
           version: app.getVersion(), activeCharacterId: character.activeCharacterId, characterName: character.characterName,
@@ -1404,6 +1845,8 @@ else {
     });
     if (!demoMode) {
       stopStateWatch = watchStateChanges({ dataDir, onChange: stateFileChanged });
+      ocrService = new OcrService();
+      translateService = new TranslateService();
       weatherService = new WeatherService({
         dataDir,
         getSettings: () => settings,
@@ -1473,6 +1916,8 @@ else {
     globalShortcut.register('Control+Alt+Q', () => action('bounce'));
     globalShortcut.register('Control+Alt+Shift+M', () => updateSettings({ clickThrough: !settings.clickThrough }));
     globalShortcut.register('Control+Alt+L', () => setLaserMode(!currentLaser().active));
+    globalShortcut.register('Control+Alt+O', () => { void startScreenOcr({ autoTranslate: false }); });
+    globalShortcut.register('Control+Alt+T', () => { void startScreenOcr({ autoTranslate: true }); });
     await startControl(); show(); schedule(); scheduleHydration(); refresh();
     wanderEngine = new WanderEngine({
       getBounds: () => (widget && !widget.isDestroyed() ? widget.getBounds() : null),
@@ -1614,6 +2059,8 @@ app.on('before-quit', event => {
   mediaService?.close();
   clipboardManager?.close();
   typingService?.close();
+  ocrService?.close();
+  closeSnipWindow();
   clearInterval(codexPollTimer);
   wanderEngine?.close();
   laserEngine?.close();

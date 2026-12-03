@@ -69,6 +69,7 @@
       <div class="fun-tabs" role="tablist" aria-label="效率工具" data-i18n-aria-label="效率工具">
         <button id="tools-tab-clipboard" class="fun-tab is-active" type="button" role="tab" aria-selected="true" data-tools-tab="clipboard" data-i18n="📋 剪贴板">📋 剪贴板</button>
         <button id="tools-tab-typing" class="fun-tab" type="button" role="tab" aria-selected="false" data-tools-tab="typing" data-i18n="⌨️ 敲码">⌨️ 敲码</button>
+        <button id="tools-tab-ocr" class="fun-tab" type="button" role="tab" aria-selected="false" data-tools-tab="ocr" data-i18n="📸 取字译">📸 取字译</button>
       </div>
       <div id="tools-panel-clipboard" class="fun-panel clip-panel">
         <div class="clip-head"><span id="clip-count" class="clip-count">0 / 15</span><button id="clip-clear" class="clip-clear-btn" type="button" data-i18n="清空未置顶">清空未置顶</button></div>
@@ -83,6 +84,24 @@
         <div class="typing-footer">
           <span id="typing-stats" class="typing-stats">--</span>
           <button id="typing-reset" class="clip-clear-btn" type="button" data-i18n="清零今日">清零今日</button>
+        </div>
+      </div>
+      <div id="tools-panel-ocr" class="fun-panel ocr-panel" hidden>
+        <div class="fun-btn-row ocr-actions">
+          <button id="ocr-snip-btn" class="fun-btn fun-btn-primary" type="button" title="框选屏幕取字 (Ctrl+Alt+O)" data-i18n-title="框选屏幕取字 (Ctrl+Alt+O)" data-i18n="📸 截屏">📸 截屏</button>
+          <button id="ocr-snip-tr-btn" class="fun-btn" type="button" title="框选屏幕取字并翻译 (Ctrl+Alt+T)" data-i18n-title="框选屏幕取字并翻译 (Ctrl+Alt+T)" data-i18n="🌐 截译">🌐 截译</button>
+          <button id="ocr-clip-btn" class="fun-btn" type="button" title="翻译当前剪贴板文本或图片" data-i18n-title="翻译当前剪贴板文本或图片" data-i18n="📋 译剪贴板">📋 译剪贴板</button>
+        </div>
+        <div id="ocr-result" class="ocr-result">
+          <div id="ocr-empty" class="ocr-empty" data-i18n="按 Ctrl+Alt+O 框选截屏取字，或 Ctrl+Alt+T 截屏直译">按 Ctrl+Alt+O 框选截屏取字，或 Ctrl+Alt+T 截屏直译</div>
+          <div id="ocr-meta" class="ocr-meta" hidden></div>
+          <div id="ocr-source" class="ocr-source" hidden></div>
+          <div id="ocr-translated" class="ocr-translated" hidden></div>
+        </div>
+        <div class="ocr-footer">
+          <button id="ocr-copy-src" class="clip-clear-btn" type="button" data-i18n="复制原文">复制原文</button>
+          <button id="ocr-do-tr" class="clip-clear-btn" type="button" data-i18n="🌐 翻译">🌐 翻译</button>
+          <button id="ocr-copy-tr" class="clip-clear-btn" type="button" data-i18n="复制译文">复制译文</button>
         </div>
       </div>
     </div>

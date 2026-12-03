@@ -23,6 +23,7 @@ const DEFAULTS = Object.freeze({
   musicSync: true,
   clipboardHistory: true,
   typingRhythm: true,
+  ocrAutoTranslate: false,
   codexEnabled: true,
   codexHome: '',
   autoWander: false,
@@ -72,7 +73,7 @@ function sanitize(input = {}) {
   if (typeof input.chatModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(input.chatModel)) s.chatModel = input.chatModel;
   if (['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(input.chatReasoningEffort)) s.chatReasoningEffort = input.chatReasoningEffort;
   if (typeof input.chatApiKey === 'string') s.chatApiKey = input.chatApiKey.trim().slice(0, 256);
-  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'petParticles', 'fileEater', 'idleSleep', 'musicSync', 'clipboardHistory', 'typingRhythm', 'codexEnabled', 'autoWander', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
+  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'petParticles', 'fileEater', 'idleSleep', 'musicSync', 'clipboardHistory', 'typingRhythm', 'ocrAutoTranslate', 'codexEnabled', 'autoWander', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
     if (typeof input[key] === 'boolean') s[key] = input[key];
   }
   if (typeof input.codexHome === 'string') {

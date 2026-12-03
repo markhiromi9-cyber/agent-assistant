@@ -1,8 +1,8 @@
 {
   "name": "antigravity-maid-widget",
   "displayName": "Agent 助手 (Agent Assistant)",
-  "version": "0.10.0",
-  "description": "Control and play with your local Agent 助手 desktop companion (bespoke laser pounce sprites, clipboard history manager, anonymous typing KPM rhythm tracker, Antigravity + Codex dual-agent sync, Windows system music rhythm & controls, Starcat & Silver Dragon Maid).",
+  "version": "0.11.0",
+  "description": "Control and play with your local Agent 助手 desktop companion (Windows native screen region OCR & instant translation, bespoke laser pounce sprites, clipboard manager, typing KPM rhythm, Antigravity + Codex dual-agent sync, Windows system music rhythm & controls).",
   "logo": "assets/logo.png",
   "suggestedPrompts": [
     "Draw today's coding fortune with my Starcat maid widget",

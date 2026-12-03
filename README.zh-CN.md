@@ -12,12 +12,16 @@
 | --- | --- | --- | --- |
 | [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent 助手时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-pounce.png" width="195" alt="扑中红点时专属前扑立绘、三段式弧线扑抓与金红冲击波">](docs/screenshots/widget-pounce.png) | [<img src="docs/screenshots/widget-clipboard.png" width="195" alt="隐私优先剪贴板历史管家：置顶、一键回贴与自动跳过密钥">](docs/screenshots/widget-clipboard.png) | [<img src="docs/screenshots/widget-typing.png" width="195" alt="匿名敲码节奏统计：实时 KPM、12 柱律动曲线与峰值统计">](docs/screenshots/widget-typing.png) |
 
-| 银龙女仆（`v0.8.0` 新增） | 桌面小助手（监控 · 音乐 · 噪音 · 便签） | 游乐场（运势 · 猜拳 · 投喂 · 激光笔） |
-| --- | --- | --- |
-| [<img src="docs/screenshots/widget-dragon.png" width="210" alt="银龙女仆内置形象与冰紫星蓝气泡配色">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-desk.png" width="210" alt="桌面小助手：实时 CPU 内存监控、音乐切歌、白噪音与极速便签">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="210" alt="游乐场：今日运势、骰子、今天吃什么、猜拳与投喂">](docs/screenshots/widget-fun.png) |
+| 银龙女仆（`v0.8.0` 新增） | 截图原生 OCR 取字 + 翻译（`v0.11.0`） | 桌面小助手（监控 · 音乐 · 噪音 · 便签） | 游乐场（运势 · 猜拳 · 投喂 · 激光笔） |
+| --- | --- | --- | --- |
+| [<img src="docs/screenshots/widget-dragon.png" width="195" alt="银龙女仆内置形象与冰紫星蓝气泡配色">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-ocr.png" width="195" alt="快捷键区域截图 Windows 原生离线 OCR 取字与极速翻译">](docs/screenshots/widget-ocr.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="桌面小助手：实时 CPU 内存监控、音乐切歌、白噪音与极速便签">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="游乐场：今日运势、骰子、今天吃什么、猜拳与投喂">](docs/screenshots/widget-fun.png) |
 
 ## 核心功能
 
+- **📸 快捷键区域截图取字（Windows 原生离线 OCR）+ 极速翻译（`v0.11.0` 新增）**：
+  - 按 **`Ctrl+Alt+O`**（或在「效率工具 → 📸 取字译」/ 托盘菜单触发）：冻结当前屏幕、拖动框选任意文字区域，直接调用 **Windows 10/11 原生离线 OCR（`Windows.Media.Ocr`）**（内置小字号 2 倍高清放大与中文多余空格自动清理，零模型下载、识别完即删临时截图），结果**自动复制并进入「📋 剪贴板历史管家」**！
+  - 按 **`Ctrl+Alt+T`**（或在 `Ctrl+Alt+O` 拖动松手时按住 `Shift`，或在「设置 → 交互与声音」勾选自动翻译）：识别后**即刻触发免密钥极速中英互译**（自动语种检测，Google Translate + MyMemory 自动容灾切换 + 内存缓存），原文与译文同屏展示并支持一键复制。
+  - 同时支持 **📋 译剪贴板**（文本直接翻译、剪贴板截图自动先 OCR 再翻译！）以及剪贴板历史每条记录右侧的 **`🌐` 一键翻译** 按钮。
 - **🎯 专属流畅扑中红点动作（`v0.10.0` 重磅升级）**：
   - 为**星喵-脆皮**与**银龙女仆**双内置形象分别打造高清透明**专属前扑立绘**（`starcat-fragile-pounce.png` / `silver-dragon-maid-pounce.png`）！
   - 追到红点时自动触发**方向自适应三段式流畅扑抓编排**（蓄力后蹲 → 腾空弧线前扑 → 双爪按住冲击波），配合红点窗口爆裂光环、`🎯 扑中啦！` 提示与爪印星光粒子，扑击手感明显且丝滑。
@@ -124,6 +128,8 @@ node scripts/install-plugin.cjs --uninstall
 | 触发弹跳 | `Ctrl+Alt+Q` |
 | 切换鼠标穿透 | `Ctrl+Alt+Shift+M` |
 | 开关逗猫激光笔 | `Ctrl+Alt+L` |
+| 区域截图取字 (Windows 原生 OCR) | `Ctrl+Alt+O` |
+| 区域截图取字并极速翻译 | `Ctrl+Alt+T` |
 
 ## 测试与打包
 

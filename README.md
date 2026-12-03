@@ -12,12 +12,16 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 | --- | --- | --- | --- |
 | [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent Assistant desktop widget showing live clock and weather">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-pounce.png" width="195" alt="Bespoke mid-air forward pounce sprite with shockwave ring when catching the red laser dot">](docs/screenshots/widget-pounce.png) | [<img src="docs/screenshots/widget-clipboard.png" width="195" alt="Privacy-first Clipboard History Manager with pin and one-click copy-back">](docs/screenshots/widget-clipboard.png) | [<img src="docs/screenshots/widget-typing.png" width="195" alt="Anonymous Typing Rhythm KPM sparkline tracker with BongoCat-style bounce">](docs/screenshots/widget-typing.png) |
 
-| Silver Dragon Maid (`v0.8.0`) | Desk Helper (CPU/RAM · Music · Noise · Todo) | Starcat Playground (Fortune · RPS · Pet) |
-| --- | --- | --- |
-| [<img src="docs/screenshots/widget-dragon.png" width="210" alt="Silver Dragon Maid built-in avatar with icy periwinkle theme">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-desk.png" width="210" alt="Desk Helper showing live CPU/RAM vitals, music controls, ambient white noise, and quick todo">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="210" alt="Playground with daily coding fortune, dice, meal picker, RPS, and pet feeding">](docs/screenshots/widget-fun.png) |
+| Silver Dragon Maid (`v0.8.0`) | Screen OCR & Fast Translate (`v0.11.0`) | Desk Helper (CPU/RAM · Music · Noise · Todo) | Starcat Playground (Fortune · RPS · Pet) |
+| --- | --- | --- | --- |
+| [<img src="docs/screenshots/widget-dragon.png" width="195" alt="Silver Dragon Maid built-in avatar with icy periwinkle theme">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-ocr.png" width="195" alt="Windows native offline screen region OCR and fast bidirectional translation">](docs/screenshots/widget-ocr.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="Desk Helper showing live CPU/RAM vitals, music controls, ambient white noise, and quick todo">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="Playground with daily coding fortune, dice, meal picker, RPS, and pet feeding">](docs/screenshots/widget-fun.png) |
 
 ## Features
 
+- **📸 Hotkey Region Screen OCR (Windows Native Offline) + Instant Translation (`v0.11.0`)**:
+  - Press **`Ctrl+Alt+O`** (or click **📸 Snip** in **Efficiency Tools → 📸 OCR** / Tray menu) to freeze the active display, drag-select any screen region, and run **Windows 10/11 native offline OCR (`Windows.Media.Ocr`)** with automatic 2× small-font upscaling & CJK spacing cleanup — extracted text is automatically copied into your clipboard & **📋 Clipboard History**!
+  - Press **`Ctrl+Alt+T`** (or hold **`Shift`** while dragging during `Ctrl+Alt+O`, or enable **Auto-translate after screen OCR** in Settings) to immediately run zero-key bidirectional **CN ↔ EN translation** (Google Translate `gtx` with automatic MyMemory failover + LRU cache).
+  - Also supports one-click **📋 Translate Clipboard** (handles BOTH copied text and copied screenshot images!) plus a `🌐` quick-translate icon on every item inside **Clipboard History**.
 - **🎯 Expressive Red Laser Pounce Choreography (`v0.10.0`)**:
   - Bespoke transparent mid-air forward-lunging **pounce sprites** for BOTH built-in avatars (`starcat-fragile-pounce.png` & `silver-dragon-maid-pounce.png`)!
   - Catching the red laser dot triggers a silky 3-stage direction-aware lunge (coil back → mid-air arc leap → paws-down pin-down impact), golden-crimson shockwave rings on both the character and red dot, `🎯 Got it!` badge, and paw/star burst particles.
@@ -127,6 +131,8 @@ node scripts/install-plugin.cjs --uninstall
 | Bounce | `Ctrl+Alt+Q` |
 | Toggle click-through | `Ctrl+Alt+Shift+M` |
 | Toggle red laser pointer toy | `Ctrl+Alt+L` |
+| Region screen OCR (extract text) | `Ctrl+Alt+O` |
+| Region screen OCR + instant translate | `Ctrl+Alt+T` |
 
 ## Testing & Building
 
