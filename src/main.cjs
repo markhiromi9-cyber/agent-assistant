@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, dialog, shell, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, dialog, shell, powerMonitor, clipboard } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -22,6 +22,8 @@ const { WanderEngine } = require('./wander-engine.cjs');
 const { LaserChaseEngine } = require('./laser-chase.cjs');
 const { MediaService, demoMedia } = require('./media-service.cjs');
 const { codexMcpStatus, installCodexMcp } = require('./codex-data.cjs');
+const { ClipboardHistoryManager, demoClipboard } = require('./clipboard-history.cjs');
+const { TypingRhythmService, demoTyping } = require('./typing-rhythm.cjs');
 
 app.setName('agent-assistant');
 const demoMode = process.argv.includes('--demo');
@@ -36,8 +38,10 @@ let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
 
-let widget, settingsWindow, chatWindow, laserWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let widget, settingsWindow, chatWindow, laserWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, clipboardManager, typingService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
 let demoMediaState = demoMedia();
+let demoClipboardItems = demoClipboard();
+let demoTypingState = demoTyping();
 let lastObservedCodexTurnAt = null;
 let codexWorkingActive = false;
 let agentActivity = { status: 'idle', tool: '', updatedAt: 0 };
@@ -102,6 +106,15 @@ function currentMedia() {
   if (settings.musicSync === false) return { available: process.platform === 'win32', active: false, status: 'stopped', title: '', artist: '', album: '', appId: '', appName: '', canToggle: false, canNext: false, canPrevious: false };
   return mediaService ? mediaService.snapshot() : { available: false, active: false, status: 'stopped', title: '', artist: '', album: '', appId: '', appName: '', canToggle: false, canNext: false, canPrevious: false };
 }
+function currentClipboard() {
+  if (demoMode) return demoClipboardItems.map(it => ({ id: it.id, preview: it.preview, pinned: it.pinned, copiedAt: it.copiedAt, chars: it.chars }));
+  if (settings.clipboardHistory === false) return [];
+  return clipboardManager ? clipboardManager.snapshot() : [];
+}
+function currentTyping() {
+  if (demoMode) return { ...demoTypingState };
+  return typingService ? typingService.snapshot() : { enabled: settings.typingRhythm !== false, available: process.platform === 'win32', kpm: 0, todayKeys: 0, totalKeys: 0, peakKpm: 0, level: 'idle', labelZh: '☕ 休息待机', labelEn: '☕ Idle', bars: new Array(12).fill(0) };
+}
 function currentCodexMcp() {
   try { return codexMcpStatus({ codexHome: settings.codexHome || '' }); }
   catch { return { homeExists: false, installed: false, configPath: '', codexHome: '', cliAvailable: false }; }
@@ -126,6 +139,8 @@ function state() {
     fun: currentFun(),
     vitals: currentVitals(),
     media: currentMedia(),
+    clipboard: currentClipboard(),
+    typing: currentTyping(),
     codexMcp: currentCodexMcp(),
     agentActivity,
     sleeping: isSleeping(),
@@ -133,7 +148,7 @@ function state() {
     laser: currentLaser(),
     demo: demoMode, version: app.getVersion(), characters, followSupported, followError: t(followError),
     windowContainment: windowModeState(), cornerDock: dock, visualPose: visualPoseState(dock),
-    activeCharacterId: active.id, characterUrl: active.url, walkUrls: active.walkUrls || [], characterName: i18n.characterName(active),
+    activeCharacterId: active.id, characterUrl: active.url, walkUrls: active.walkUrls || [], pounceUrl: active.pounceUrl || null, characterName: i18n.characterName(active),
   };
 }
 function broadcast() {
@@ -466,6 +481,12 @@ function updateSettings(patch) {
   }
   if (Object.hasOwn(safe, 'musicSync') && !demoMode && mediaService) {
     void mediaService.poll();
+  }
+  if (Object.hasOwn(safe, 'typingRhythm') && !demoMode && typingService) {
+    typingService.syncEnabled();
+  }
+  if (Object.hasOwn(safe, 'clipboardHistory') && safe.clipboardHistory === false && clipboardManager) {
+    clipboardManager.clear({ includePinned: true });
   }
   if (Object.hasOwn(safe, 'chatApiKey') && chatService) {
     void chatService.listModels().catch(() => {});
@@ -1006,6 +1027,54 @@ function handleFunCommand(input = {}) {
         return { ok: res.ok, command: cmd, media: res.media };
       });
     }
+    case 'clip-copy': {
+      if (demoMode) {
+        const hit = demoClipboardItems.find(it => it.id === input.id);
+        if (!hit) return { ok: false };
+        sendFunEvent({ kind: 'clipboard', notice: t('📋 已复制回剪贴板！') });
+        return { ok: true, preview: hit.preview };
+      }
+      if (!clipboardManager) return { ok: false };
+      const res = clipboardManager.copy(input.id);
+      if (res.ok) sendFunEvent({ kind: 'clipboard', notice: t('📋 已复制回剪贴板！') });
+      return res;
+    }
+    case 'clip-pin': {
+      if (demoMode) {
+        const hit = demoClipboardItems.find(it => it.id === input.id);
+        if (!hit) return { ok: false };
+        hit.pinned = !hit.pinned;
+        broadcastWidgetState();
+        return { ok: true, pinned: hit.pinned };
+      }
+      return clipboardManager ? clipboardManager.togglePin(input.id) : { ok: false };
+    }
+    case 'clip-remove': {
+      if (demoMode) {
+        demoClipboardItems = demoClipboardItems.filter(it => it.id !== input.id);
+        broadcastWidgetState();
+        return { ok: true };
+      }
+      return clipboardManager ? clipboardManager.remove(input.id) : { ok: false };
+    }
+    case 'clip-clear': {
+      const includePinned = input.all === true;
+      if (demoMode) {
+        demoClipboardItems = includePinned ? [] : demoClipboardItems.filter(it => it.pinned);
+        broadcastWidgetState();
+        return { ok: true, remaining: demoClipboardItems.length };
+      }
+      return clipboardManager ? clipboardManager.clear({ includePinned }) : { ok: false };
+    }
+    case 'typing-reset': {
+      if (demoMode) {
+        demoTypingState = { ...demoTypingState, todayKeys: 0, kpm: 0, level: 'idle', labelZh: '☕ 休息待机', labelEn: '☕ Idle', bars: new Array(12).fill(0) };
+        broadcastWidgetState();
+        return { ok: true, typing: currentTyping() };
+      }
+      const typing = typingService ? typingService.resetToday() : currentTyping();
+      return { ok: true, typing };
+    }
     default:
       throw new Error(t('未知娱乐操作'));
   }
@@ -1259,6 +1328,7 @@ async function startControl() {
         const character = state();
         reply(200, JSON.stringify({
           ...snapshot, weather: currentWeather(), fun: currentFun(), vitals: currentVitals(), media: currentMedia(),
+          typing: currentTyping(), clipboardCount: currentClipboard().length,
           codexMcp: currentCodexMcp(),
           agentActivity, sleeping: isSleeping(), wandering: currentWandering(), laser: currentLaser(), visible: widget.isVisible(), demo: demoMode,
           version: app.getVersion(), activeCharacterId: character.activeCharacterId, characterName: character.characterName,
@@ -1364,6 +1434,29 @@ else {
           if (!quitting && widget && !widget.isDestroyed()) broadcastWidgetState();
         },
       });
+      clipboardManager = new ClipboardHistoryManager({
+        readText: () => clipboard.readText(),
+        writeText: text => clipboard.writeText(text),
+        isEnabled: () => !quitting && settings.clipboardHistory !== false,
+        onUpdate: () => {
+          if (!quitting && widget && !widget.isDestroyed()) broadcastWidgetState();
+        },
+      });
+      typingService = new TypingRhythmService({
+        dataDir,
+        isEnabled: () => !quitting && settings.typingRhythm !== false,
+        onUpdate: () => {
+          if (!quitting && widget && !widget.isDestroyed() && widget.isVisible()) broadcastWidgetState();
+        },
+        onMilestone: ev => {
+          if (quitting) return;
+          funEngine?.pet({ count: 5 });
+          const msg = ev.kind === 'blazing'
+            ? t('🔥 手速 {kpm} KPM！今天代码写得飞起喵！(+5 XP)', { kpm: ev.kpm })
+            : t('⌨️ 今日敲码突破 {n} 次！送你一朵小红花 ✨ (+5 XP)', { n: ev.todayKeys });
+          sendFunEvent({ kind: 'typing-milestone', particles: 'celebrate', bounce: true, notice: msg });
+        },
+      });
     }
     setupIpc(); await createWidget();
     if (settings.characterPath && fs.existsSync(settings.characterPath)) {
@@ -1435,14 +1528,18 @@ else {
           broadcastWidgetState();
         }
       },
-      onPounce: () => {
+      onPounce: info => {
         if (quitting) return;
+        if (laserWindow && !laserWindow.isDestroyed()) {
+          void laserWindow.webContents.executeJavaScript('window.triggerCatch?.()').catch(() => {});
+        }
         const res = funEngine ? funEngine.recordLaserCatch() : { catches: 1, xpGain: 3 };
         sendFunEvent({
           kind: 'laser-pounce',
-          particles: 'celebrate',
-          bounce: true,
-          notice: t('🔴 扑住红点啦！第 {n} 次命中 🐾 (+{xp} XP)', { n: res.catches, xp: res.xpGain }),
+          direction: info?.direction || laserEngine.direction || -1,
+          particles: 'pounce',
+          bounce: false,
+          notice: t('🎯 扑中红点啦！第 {n} 次命中 🐾 (+{xp} XP)', { n: res.catches, xp: res.xpGain }),
         });
       },
       onPhaseChange: () => {
@@ -1464,6 +1561,8 @@ else {
       }
       vitalsMonitor?.start();
       mediaService?.start();
+      clipboardManager?.start();
+      typingService?.start();
       codexPollTimer = setInterval(() => {
         if (!quitting && settings.codexEnabled !== false && widget && !widget.isDestroyed()) {
           void refresh();
@@ -1513,6 +1612,8 @@ app.on('before-quit', event => {
   funEngine?.close();
   vitalsMonitor?.close();
   mediaService?.close();
+  clipboardManager?.close();
+  typingService?.close();
   clearInterval(codexPollTimer);
   wanderEngine?.close();
   laserEngine?.close();

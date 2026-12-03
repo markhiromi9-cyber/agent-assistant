@@ -22,6 +22,8 @@ const outSinglePath = argValue('--out', path.join(root, 'assets', 'characters', 
 const previewPath = argValue('--preview', '');
 const skipInnerHoles = process.argv.includes('--no-inner-holes');
 const pureWhiteHoles = process.argv.includes('--pure-white-holes');
+const outerGapsOnly = process.argv.includes('--outer-gaps');
+const keepLargest = process.argv.includes('--keep-largest');
 const inputPath = singlePath || sheetPath;
 const isSingle = Boolean(singlePath);
 if (!inputPath || !fs.existsSync(inputPath)) {
@@ -156,17 +158,48 @@ app.whenReady().then(async () => {
             const relX = (sumX / ct - cMinX) / cW;
             const relY = (sumY / ct - cMinY) / cH;
             // Exclude face/eyes/horns/socks/cuffs; target outer hair/wing/tail & lower hem gaps
-            const inOuterHairBand = ${pureWhiteHoles}
-              ? (relY >= 0.34 && relY <= 0.88 && (relX < 0.27 || relX > 0.68))
-              : (relY >= 0.24 && relY <= 0.72 && (relX < 0.24 || relX > 0.69));
-            const inLowerGap = ${pureWhiteHoles}
-              ? (relY > 0.78 && (relX < 0.30 || relX > 0.66) && ct >= 20)
-              : (relY > 0.72 && ct >= 40);
+            const inOuterHairBand = ${outerGapsOnly}
+              ? (relY >= 0.16 && relY <= 0.72 && (relX < 0.16 || relX > 0.58) && ct >= 60)
+              : ${pureWhiteHoles}
+                ? (relY >= 0.34 && relY <= 0.88 && (relX < 0.27 || relX > 0.68))
+                : (relY >= 0.24 && relY <= 0.72 && (relX < 0.24 || relX > 0.69));
+            const inLowerGap = ${outerGapsOnly}
+              ? false
+              : ${pureWhiteHoles}
+                ? (relY > 0.78 && (relX < 0.30 || relX > 0.66) && ct >= 20)
+                : (relY > 0.72 && ct >= 40);
             if (ct >= 18 && ct <= (${pureWhiteHoles} ? 4500 : 9000) && (inOuterHairBand || inLowerGap)) {
               for (let k = 0; k < ct; k++) bg[comp[k]] = 1;
             }
           }
         }
+        }
+
+        // Optionally drop tiny detached floating specks (e.g. stray dots outside the main character)
+        if (${keepLargest}) {
+          const seenFg = new Uint8Array(total);
+          const comps = [];
+          const q = new Int32Array(total);
+          let totalFg = 0;
+          for (let i = 0; i < total; i++) {
+            if (bg[i] || seenFg[i]) continue;
+            let h = 0, t = 0;
+            seenFg[i] = 1; q[t++] = i;
+            while (h < t) {
+              const cur = q[h++], cx = cur % qw, cy = (cur - cx) / qw;
+              if (cx > 0) { const n = cur - 1; if (!bg[n] && !seenFg[n]) { seenFg[n] = 1; q[t++] = n; } }
+              if (cx + 1 < qw) { const n = cur + 1; if (!bg[n] && !seenFg[n]) { seenFg[n] = 1; q[t++] = n; } }
+              if (cy > 0) { const n = cur - qw; if (!bg[n] && !seenFg[n]) { seenFg[n] = 1; q[t++] = n; } }
+              if (cy + 1 < qh) { const n = cur + qw; if (!bg[n] && !seenFg[n]) { seenFg[n] = 1; q[t++] = n; } }
+            }
+            totalFg += t;
+            comps.push({ pixels: q.slice(0, t), size: t });
+          }
+          for (const c of comps) {
+            if (c.size < totalFg * 0.015) {
+              for (let k = 0; k < c.size; k++) bg[c.pixels[k]] = 1;
+            }
+          }
         }
 
         // Feather anti-aliased bright fringe along background boundary

@@ -15,6 +15,7 @@ const BUILT_INS = Object.freeze([
     id: 'starcat-fragile',
     name: '星喵-脆皮',
     file: 'characters/starcat-fragile.png',
+    pounceFile: 'characters/starcat-fragile-pounce.png',
     walkFiles: [
       'characters/starcat-fragile-walk-1.png',
       'characters/starcat-fragile-walk-2.png',
@@ -26,6 +27,7 @@ const BUILT_INS = Object.freeze([
     id: 'silver-dragon-maid',
     name: '银龙女仆',
     file: 'characters/silver-dragon-maid.png',
+    pounceFile: 'characters/silver-dragon-maid-pounce.png',
     walkFiles: [
       'characters/silver-dragon-maid-walk-1.png',
       'characters/silver-dragon-maid-walk-2.png',
@@ -191,12 +193,15 @@ class CharacterLibrary {
         .filter(walkFile => this._available(walkFile, true))
         .map(walkFile => pathToFileURL(walkFile).href)
       : [];
+    const pouncePath = builtIn && record.pounceFile ? path.join(this.assetRoot, record.pounceFile) : null;
+    const pounceUrl = pouncePath && this._available(pouncePath, true) ? pathToFileURL(pouncePath).href : null;
     return {
       id: record.id,
       name: builtIn ? this.nameOverrides[record.id] || record.name : record.name,
       nameCustomized: builtIn && Object.hasOwn(this.nameOverrides, record.id),
       url: pathToFileURL(file).href,
       walkUrls,
+      pounceUrl,
       builtIn,
       available: this._available(file, builtIn),
     };

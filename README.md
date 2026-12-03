@@ -8,12 +8,25 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
 
 ## Screenshots
 
-| Starcat · Live Clock & Weather | Silver Dragon Maid (`v0.8.0`) | Desk Helper (CPU/RAM · Ambient · Todo) | Starcat Playground (Fortune · RPS · Pet) |
+| Starcat · Live Clock & Weather | Expressive Laser Pounce (`v0.10.0`) | Efficiency Tools: Clipboard (`v0.10.0`) | Efficiency Tools: Typing KPM (`v0.10.0`) |
 | --- | --- | --- | --- |
-| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent Assistant desktop widget showing live clock and weather">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-dragon.png" width="195" alt="Silver Dragon Maid built-in avatar with icy periwinkle theme">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="Desk Helper showing live CPU/RAM vitals, ambient focus white noise, and quick todo">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="Playground with daily coding fortune, dice, meal picker, RPS, and pet feeding">](docs/screenshots/widget-fun.png) |
+| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent Assistant desktop widget showing live clock and weather">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-pounce.png" width="195" alt="Bespoke mid-air forward pounce sprite with shockwave ring when catching the red laser dot">](docs/screenshots/widget-pounce.png) | [<img src="docs/screenshots/widget-clipboard.png" width="195" alt="Privacy-first Clipboard History Manager with pin and one-click copy-back">](docs/screenshots/widget-clipboard.png) | [<img src="docs/screenshots/widget-typing.png" width="195" alt="Anonymous Typing Rhythm KPM sparkline tracker with BongoCat-style bounce">](docs/screenshots/widget-typing.png) |
+
+| Silver Dragon Maid (`v0.8.0`) | Desk Helper (CPU/RAM · Music · Noise · Todo) | Starcat Playground (Fortune · RPS · Pet) |
+| --- | --- | --- |
+| [<img src="docs/screenshots/widget-dragon.png" width="210" alt="Silver Dragon Maid built-in avatar with icy periwinkle theme">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-desk.png" width="210" alt="Desk Helper showing live CPU/RAM vitals, music controls, ambient white noise, and quick todo">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="210" alt="Playground with daily coding fortune, dice, meal picker, RPS, and pet feeding">](docs/screenshots/widget-fun.png) |
 
 ## Features
 
+- **🎯 Expressive Red Laser Pounce Choreography (`v0.10.0`)**:
+  - Bespoke transparent mid-air forward-lunging **pounce sprites** for BOTH built-in avatars (`starcat-fragile-pounce.png` & `silver-dragon-maid-pounce.png`)!
+  - Catching the red laser dot triggers a silky 3-stage direction-aware lunge (coil back → mid-air arc leap → paws-down pin-down impact), golden-crimson shockwave rings on both the character and red dot, `🎯 Got it!` badge, and paw/star burst particles.
+- **📋 Privacy-First Clipboard History Manager (`v0.10.0`)**:
+  - Dedicated **Efficiency Tools → 📋 Clipboard** bubble tab keeps up to **15** recent unique copied text snippets strictly in RAM (never persisted to disk, never exposed over MCP) with **Pin (`📌`)**, one-click **Copy Back**, delete, and clear unpinned.
+  - Automatically skips sensitive secrets (`PRIVATE KEY`, `sk-...`, `AIza...`, `ghp_...`, `AKIA...`, JWTs) so credentials never enter history.
+- **⌨️ Anonymous Typing Rhythm & KPM Tracker (`v0.10.0`)**:
+  - Dedicated **Efficiency Tools → ⌨️ Typing** bubble tab displays live 15-second rolling **KPM**, a 12-bar animated rhythm sparkline, rhythm tier badges (`☕ Idle` → `⌨️ Typing` → `⚡ In Flow` → `🔥 Blazing`), today's keystrokes, and all-time peak KPM — while your companion bounces rhythmically to your typing speed and cheers (`+5 XP`) on blazing bursts or every 1,000 keys!
+  - **Strict Privacy by Design**: counts ONLY anonymous keydown pulse counts (never reads or records which keys or characters were pressed; zero global keyboard hooks).
 - **🔌 Dual-Agent Simultaneous Connection: Antigravity + Local Codex (`v0.9.0`)**:
   - Connects to **Google Antigravity** (`~/.gemini/antigravity*`) AND **OpenAI Codex** (`~/.codex`) **at the exact same time** (zero credentials read): merges daily/weekly/latest-turn token totals, inspects both `[AG]` and `[Codex]` conversations (real context window %, Git uncommitted files, compactions), detects live Codex working & turn-completion celebrations (`duang!`), and offers a one-click **Connect Codex MCP** button in **Settings → General** so Codex can also control your companion!
 - **🎵 System Music Sync, Rhythm Dance & Mini Playback Controls (`v0.9.0`)**:
@@ -60,7 +73,7 @@ A lightweight, transparent desktop companion for **Google Antigravity** (Antigra
   - Exposes **`get_widget_status`**, **`control_widget`** (`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `wander` / `laser` / `settings`), and **`play_with_maid`** (`fortune` / `dice` / `coin` / `lunch` / `rps` / `feed` / `celebrate` / `pomodoro` / `ambient` / `todo` / `wander` / `laser`) directly inside Antigravity chat.
   - Loopback-only control server (`127.0.0.1` + per-session random Bearer token in `~/.antigravity-maid-widget/control.json`).
 - **Configurable Bubble Pages & Optional Companion Chat**:
-  - Reorder, hide, and star any of the 9 core bubble pages (**Clock & Weather**, **Desk Helper**, **Starcat Playground**, **Focus Pomodoro**, **Conversation**, **Today**, **This Week**, **Latest Turn**, **Maid's Note**) via drag-and-drop (SortableJS) or keyboard.
+  - Reorder, hide, and star any of the 10 core bubble pages (**Clock & Weather**, **Desk Helper**, **Efficiency Tools**, **Starcat Playground**, **Focus Pomodoro**, **Conversation**, **Today**, **This Week**, **Latest Turn**, **Maid's Note**) via drag-and-drop (SortableJS) or keyboard.
   - Includes the optional Companion Chat & Memory manager (`chat-page.html`) supporting both `agy` CLI and Google AI Studio `GEMINI_API_KEY`.
 
 ## Quick Start

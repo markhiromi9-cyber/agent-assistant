@@ -20,6 +20,8 @@ app.whenReady().then(async () => {
   const { demoWeather } = require('../src/weather-service.cjs');
   const { demoVitals } = require('../src/system-vitals.cjs');
   const { demoMedia } = require('../src/media-service.cjs');
+  const { demoClipboard } = require('../src/clipboard-history.cjs');
+  const { demoTyping } = require('../src/typing-rhythm.cjs');
   const { FunEngine } = require('../src/fun-engine.cjs');
   const { sanitize } = require('../src/settings.cjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-maid-smoke-data-'));
@@ -42,6 +44,8 @@ app.whenReady().then(async () => {
     fun: funEngine.snapshot(),
     vitals: demoVitals(),
     media: demoMedia(),
+    clipboard: demoClipboard(),
+    typing: demoTyping(),
     codexMcp: { homeExists: true, installed: false, cliAvailable: true },
     agentActivity: { status: 'idle', tool: '', updatedAt: 0 },
     sleeping: false,
@@ -58,6 +62,7 @@ app.whenReady().then(async () => {
     activeCharacterId: active.id,
     characterUrl: active.url,
     walkUrls: active.walkUrls || [],
+    pounceUrl: active.pounceUrl || '',
     characterName: active.name,
   };
 
@@ -180,6 +185,17 @@ app.whenReady().then(async () => {
     await new Promise(r => setTimeout(r, 300));
     fs.writeFileSync(path.join(screenshotDir, 'widget-music.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
+    // Next page -> Efficiency Tools (tools): Clipboard History & Typing Rhythm KPM
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
+    await waitUntil(widgetWin, `!document.getElementById('tools-view').hidden && document.querySelectorAll('.clip-item').length === 3`);
+    await new Promise(r => setTimeout(r, 300));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-clipboard.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('tools-tab-typing').click(); true`);
+    await waitUntil(widgetWin, `!document.getElementById('tools-panel-typing').hidden && document.getElementById('typing-kpm').textContent === '132'`);
+    await new Promise(r => setTimeout(r, 300));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-typing.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
     // Next page -> Starcat Playground (fun)
     await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
     await waitUntil(widgetWin, `!document.getElementById('fun-view').hidden && document.getElementById('fortune-tier').textContent.length > 0`);
@@ -211,6 +227,7 @@ app.whenReady().then(async () => {
     demoState.activeCharacterId = dragon.id;
     demoState.characterUrl = dragon.url;
     demoState.walkUrls = dragon.walkUrls || [];
+    demoState.pounceUrl = dragon.pounceUrl || '';
     demoState.characterName = dragon.name;
     demoState.settings = sanitize({ ...demoState.settings, activeCharacterId: dragon.id, mode: 'weather' });
     demoState.settingsRevision++;
@@ -230,13 +247,25 @@ app.whenReady().then(async () => {
     demoState.activeCharacterId = active.id;
     demoState.characterUrl = active.url;
     demoState.walkUrls = active.walkUrls || [];
+    demoState.pounceUrl = active.pounceUrl || '';
     demoState.characterName = active.name;
     demoState.settings = sanitize({ ...demoState.settings, activeCharacterId: active.id, mode: 'weather' });
     demoState.settingsRevision++;
     widgetWin.webContents.send('state', demoState);
+    await waitUntil(widgetWin, `document.getElementById('maid-image').src.includes('starcat-fragile.png') && document.getElementById('maid-image').complete`);
+
+    // Capture bespoke laser pounce screenshot (mid-pounce sprite + impact badge + particles)
+    demoState.laser = { active: true, phase: 'pouncing', direction: -1 };
+    widgetWin.webContents.send('state', demoState);
+    widgetWin.webContents.send('fun-event', { kind: 'laser-pounce', direction: -1, particles: 'pounce', notice: '🎯 扑中红点啦！第 1 次命中 🐾 (+3 XP)' });
+    await waitUntil(widgetWin, `document.getElementById('widget').classList.contains('is-laser-pouncing') && document.getElementById('maid-image').src.includes('starcat-fragile-pounce.png') && document.getElementById('maid-image').complete`);
+    await new Promise(r => setTimeout(r, 420));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-pounce.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+    demoState.laser = { active: false, phase: 'idle', direction: 0 };
+    widgetWin.webContents.send('state', demoState);
   }
 
-  // Verify laser chase visual states (watching badge + chasing 4-frame sprint)
+  // Verify laser chase visual states (watching badge, chasing 4-frame sprint, and bespoke pounce sprite)
   demoState.laser = { active: true, phase: 'watching', direction: 1 };
   widgetWin.webContents.send('state', demoState);
   const watchOk = await waitUntil(widgetWin, `document.getElementById('widget').classList.contains('is-laser-watching') && !document.getElementById('maid-status-badge').hidden`);
@@ -245,10 +274,14 @@ app.whenReady().then(async () => {
   widgetWin.webContents.send('state', demoState);
   const chaseOk = await waitUntil(widgetWin, `document.getElementById('widget').classList.contains('has-walk-sprites') && document.getElementById('maid-image').src.includes('starcat-fragile-walk-')`);
   if (!chaseOk) throw new Error('Laser chasing state did not activate 4-frame sprint');
+  demoState.laser = { active: true, phase: 'pouncing', direction: -1 };
+  widgetWin.webContents.send('state', demoState);
+  const pounceOk = await waitUntil(widgetWin, `document.getElementById('widget').classList.contains('is-laser-pouncing') && document.getElementById('maid-image').src.includes('starcat-fragile-pounce.png')`);
+  if (!pounceOk) throw new Error('Laser pouncing state did not swap to bespoke pounce sprite');
   demoState.laser = { active: false, phase: 'idle', direction: 0 };
   widgetWin.webContents.send('state', demoState);
 
-  // Verify laser-dot.html loads cleanly with zero console errors
+  // Verify laser-dot.html loads cleanly with capture burst helper and zero console errors
   const laserWin = new BrowserWindow({
     width: 44, height: 44, show: false, transparent: true, frame: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, offscreen: true },
@@ -257,8 +290,8 @@ app.whenReady().then(async () => {
     if (event.level === 'error' || event.level === 'warning') errors.push(`laser(${event.level}): ${event.message}`);
   });
   await laserWin.loadFile(path.join(root, 'src', 'laser-dot.html'));
-  const laserDotReady = await laserWin.webContents.executeJavaScript(`Boolean(document.querySelector('.dot') && document.querySelector('.ring'))`);
-  if (!laserDotReady) throw new Error('laser-dot.html failed to render dot & ring');
+  const laserDotReady = await laserWin.webContents.executeJavaScript(`Boolean(document.querySelector('.dot') && document.querySelector('.ring') && document.querySelector('.burst') && typeof window.triggerCatch === 'function')`);
+  if (!laserDotReady) throw new Error('laser-dot.html failed to render dot, ring, burst & triggerCatch');
   laserWin.destroy();
 
   // 2. Test settings window (settings.html)
@@ -271,7 +304,7 @@ app.whenReady().then(async () => {
     if (event.level === 'error' || event.level === 'warning') errors.push(`settings(${event.level}): ${event.message}`);
   });
   await settingsWin.loadFile(path.join(root, 'src', 'settings.html'));
-  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 2 && document.querySelectorAll('.bubble-page-card').length === 9`);
+  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 2 && document.querySelectorAll('.bubble-page-card').length === 10`);
 
   const settingsCheck = await settingsWin.webContents.executeJavaScript(`({
     title: document.title,
@@ -286,12 +319,14 @@ app.whenReady().then(async () => {
     hasAutoWander: Boolean(document.getElementById('autoWander')),
     hasWanderSpeed: Boolean(document.getElementById('wanderSpeed')),
     hasMusicSync: Boolean(document.getElementById('musicSync')),
+    hasClipboardHistory: Boolean(document.getElementById('clipboardHistory')),
+    hasTypingRhythm: Boolean(document.getElementById('typingRhythm')),
     hasCodexEnabled: Boolean(document.getElementById('codexEnabled')),
     hasCodexHome: Boolean(document.getElementById('codexHome')),
     hasCodexMcpBtn: Boolean(document.getElementById('codex-mcp-toggle')),
     hasQuotaCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 9 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
+  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 10 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasClipboardHistory || !settingsCheck.hasTypingRhythm || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {

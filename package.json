@@ -1,8 +1,8 @@
 {
   "name": "agent-assistant",
   "productName": "Agent助手",
-  "version": "0.9.0",
-  "description": "Agent 助手桌面挂件 · 双端接入 Antigravity + Codex、系统音乐律动切歌、双内置形象（星喵-脆皮 / 银龙女仆）、4 帧漫步与逗猫激光笔",
+  "version": "0.10.0",
+  "description": "Agent 助手桌面挂件 · 专属扑红点动画、剪贴板历史管家、敲码节奏统计、Antigravity + Codex 双端连接、系统音乐律动切歌与双内置形象",
   "main": "src/entry.cjs",
   "private": true,
   "license": "MIT",

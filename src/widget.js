@@ -5,9 +5,10 @@ const locale = () => i18n?.getLocale() || 'zh-CN';
 const $ = id => document.getElementById(id);
 const mirrorFlip = window.MaidMirrorFlip?.create({ image: $('maid-image') });
 let current, mode = 'weather', hideTimer, noticeTimer, phraseIndex = -1, lastTurnTimestamp, initializedTurn = false;
-const modes = ['weather','desk','fun','pomodoro','conversation','today','week','lastTurn','phrase','chat'];
+const modes = ['weather','desk','tools','fun','pomodoro','conversation','today','week','lastTurn','phrase','chat'];
 let activeFunTab = 'fortune';
 let activeDeskTab = 'vitals';
+let activeToolsTab = 'clipboard';
 let fileDropHover = false;
 let showingRollUntil = 0;
 let petComboCount = 0, petComboResetTimer = null, pendingPets = 0, petFlushTimer = null;
@@ -220,7 +221,7 @@ function defaultBubblePage(settings = current?.settings || {}) {
   return visible.includes(selected) ? selected : visible[0];
 }
 function bubblePageName(id) {
-  return t(({weather:'时间与天气',desk:'小助手',fun:'游乐场',pomodoro:'番茄钟',conversation:'对话状态',today:'今日',week:'本周',lastTurn:'用量',phrase:'女仆',chat:'桌宠聊天'})[id] || '内容');
+  return t(({weather:'时间与天气',desk:'小助手',tools:'效率工具',fun:'游乐场',pomodoro:'番茄钟',conversation:'对话状态',today:'今日',week:'本周',lastTurn:'用量',phrase:'女仆',chat:'桌宠聊天'})[id] || '内容');
 }
 function updatePageNavigation() {
   const visible = visibleBubblePages(), index = visible.indexOf(mode), disabled = visible.length < 2;
@@ -253,6 +254,7 @@ function setMode(value, persist = true) {
   updatePageNavigation();
   if (mode === 'weather') renderClock();
   if (mode === 'desk') renderDesk(current);
+  if (mode === 'tools') renderTools(current);
   if (mode === 'fun') renderFun(current?.fun);
   if (mode === 'pomodoro') renderPomodoro(current?.fun);
   if (mode === 'phrase') nextPhrase();
@@ -472,6 +474,7 @@ function render(value) {
     $('bubble').setAttribute('aria-label', t('Antigravity {page}气泡', {page:$('bubble-label').textContent}));
     if (mode === 'phrase') renderPhrase();
     renderDesk(value);
+    renderTools(value);
     renderFun(value.fun);
     renderPomodoro(value.fun);
     if (conversationVisible) {
@@ -486,13 +489,18 @@ function render(value) {
   }
   updatePageNavigation();
   preloadWalkSprites(value.walkUrls);
-  if (!walkSpritePlaying && $('maid-image').src !== value.characterUrl) $('maid-image').src = value.characterUrl;
+  preloadPounceSprite(value.pounceUrl);
+  const statePouncing = (value.laser?.active === true && value.laser?.phase === 'pouncing') || Date.now() < pounceActiveUntil;
+  if (!walkSpritePlaying && !pounceSpriteActive && !statePouncing && $('maid-image').src !== value.characterUrl) $('maid-image').src = value.characterUrl;
   $('maid-image').alt = value.characterName || t('桌面女仆形象');
   $('widget').classList.toggle('is-mirrored', value.settings.mirror);
-  const activeWalkDir = value.laser?.active && value.laser.direction !== 0
-    ? value.laser.direction
-    : (value.wandering?.active === true && value.wandering.direction !== 0 ? value.wandering.direction : 0);
-  const walkFaceRight = activeWalkDir !== 0 && Array.isArray(value.walkUrls) && value.walkUrls.length > 0
+  const activeWalkDir = (pounceSpriteActive || statePouncing) && (pounceDirection !== 0 || value.laser?.direction)
+    ? (value.laser?.phase === 'pouncing' && value.laser.direction ? value.laser.direction : pounceDirection)
+    : (value.laser?.active && value.laser.direction !== 0
+      ? value.laser.direction
+      : (value.wandering?.active === true && value.wandering.direction !== 0 ? value.wandering.direction : 0));
+  const hasDirectionalSprite = (Array.isArray(value.walkUrls) && value.walkUrls.length > 0) || Boolean(value.pounceUrl);
+  const walkFaceRight = activeWalkDir !== 0 && hasDirectionalSprite
     ? activeWalkDir > 0
     : value.settings.mirror;
   mirrorFlip?.setMirrored(walkFaceRight, { initial });
@@ -504,6 +512,7 @@ function render(value) {
   renderClock();
   renderWeather(weather);
   renderDesk(value);
+  renderTools(value);
   renderFun(value.fun);
   renderPomodoro(value.fun);
   renderCompanionPresenceState(value);
@@ -572,7 +581,7 @@ for (const target of [$('character'), $('bubble')]) {
   let start, moved = false;
   target.addEventListener('pointerdown', e => { if(e.button !== 0 || start || e.target.closest('button,select,option,input,form')) return; start = {x:e.screenX,y:e.screenY,pointerId:e.pointerId,interaction:target.id === 'character' && pressInteraction()}; moved = false; target.setPointerCapture(e.pointerId); window.maid.drag('start'); });
   target.addEventListener('pointermove', e => { if(!start || start.pointerId !== e.pointerId) return; if(e.buttons === 0) { cancel(e); return; } if(Math.hypot(e.screenX-start.x,e.screenY-start.y)>4) { if(!moved) { if(start.interaction && interactionHeld) { $('widget').classList.add('drag-interaction'); for(const id of ['character','bubble-motion']) $(id).classList.add('interaction-pressed'); } clearBounceMotion(true); } moved=true; } if(moved) window.maid.drag('move'); });
-  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else if(mode === 'desk' || mode === 'fun' || mode === 'pomodoro' || mode === 'chat') reveal(); else void doRefresh(); } else { handleCharacterPet(e); if(mode==='phrase') nextPhrase(); } } };
+  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else if(mode === 'desk' || mode === 'tools' || mode === 'fun' || mode === 'pomodoro' || mode === 'chat') reveal(); else void doRefresh(); } else { handleCharacterPet(e); if(mode==='phrase') nextPhrase(); } } };
   const cancel = e => { if(start && start.pointerId === e.pointerId) { const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); clearBounceMotion(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); } };
   target.addEventListener('pointerup', finish);
   target.addEventListener('pointercancel', cancel);
@@ -624,6 +633,7 @@ const PARTICLE_PRESETS = {
   celebrate: { glyphs: ['✨', '★', '♥', '✦', '🎉'], colors: ['#e469a4', '#f4b441', '#6f64bf', '#55b992', '#64a8f2'], count: 13 },
   paw: { glyphs: ['🐾', '✦'], colors: ['#b47be8', '#d49ef0'], count: 1 },
   notes: { glyphs: ['♪', '♫', '♬', '♩'], colors: ['#e469a4', '#7d68d6', '#56a8e8', '#b47be8'], count: 2 },
+  pounce: { glyphs: ['🐾', '✨', '★', '💥', '♥'], colors: ['#ff4b6e', '#ffd166', '#e469a4', '#7d68d6', '#ffffff'], count: 14 },
 };
 
 function spawnParticles(presetName = 'hearts', origin = null) {
@@ -796,7 +806,7 @@ function renderPomodoro(fun) {
   }
 }
 
-for (const btn of document.querySelectorAll('.fun-tab')) {
+for (const btn of document.querySelectorAll('[data-fun-tab]')) {
   btn.addEventListener('click', event => { event.stopPropagation(); selectFunTab(btn.dataset.funTab); });
 }
 $('fun-reroll')?.addEventListener('click', async event => {
@@ -906,6 +916,86 @@ let walkSpriteFrame = 0;
 let walkSpriteSpeedMs = 0;
 let preloadedWalkKey = '';
 const preloadedWalkCache = [];
+let preloadedPounceUrl = '';
+let preloadedPounceImg = null;
+let pounceSpriteActive = false;
+let pounceActiveUntil = 0;
+let pounceDirection = -1;
+let pounceEndTimer = null;
+
+function preloadPounceSprite(url) {
+  const next = typeof url === 'string' ? url : '';
+  if (next === preloadedPounceUrl) return;
+  preloadedPounceUrl = next;
+  preloadedPounceImg = null;
+  if (!next) return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = next;
+  preloadedPounceImg = img;
+}
+
+function stopWalkSpriteTimerOnly() {
+  if (!walkSpritePlaying) return;
+  clearInterval(walkSpriteTimer);
+  walkSpriteTimer = null;
+  walkSpritePlaying = false;
+  walkSpriteSpeedMs = 0;
+  walkSpriteFrame = 0;
+}
+
+function triggerLaserPounce(direction, { withParticles = true } = {}) {
+  const dir = direction === 1 ? 1 : direction === -1 ? -1 : (current?.laser?.direction || ($('widget').classList.contains('is-mirrored') ? 1 : -1));
+  pounceDirection = dir >= 0 ? 1 : -1;
+  pounceActiveUntil = Date.now() + 1060;
+  pounceSpriteActive = true;
+  clearTimeout(pounceEndTimer);
+  stopWalkSpriteTimerOnly();
+
+  const img = $('maid-image');
+  if (current?.pounceUrl && img) {
+    if (img.src !== current.pounceUrl) img.src = current.pounceUrl;
+    mirrorFlip?.setMirrored(pounceDirection > 0, { initial: false });
+  }
+  const char = $('character');
+  if (char) {
+    char.style.setProperty('--pounce-dir', String(pounceDirection));
+    char.classList.remove('laser-pounce');
+    void char.offsetWidth;
+    char.classList.add('laser-pounce');
+  }
+  $('widget').classList.add('is-laser-pouncing');
+
+  const wave = $('pounce-shockwave');
+  if (wave) {
+    wave.classList.toggle('is-right', pounceDirection > 0);
+    wave.classList.remove('is-bursting');
+    void wave.offsetWidth;
+    wave.classList.add('is-bursting');
+  }
+  if (withParticles) {
+    spawnParticles('pounce', { x: pounceDirection > 0 ? 278 : 104, y: 392 });
+  }
+  const badge = $('maid-status-badge');
+  if (badge && !fileDropHover) {
+    badge.textContent = t('🎯 扑中啦！');
+    badge.hidden = false;
+  }
+  pounceEndTimer = setTimeout(() => {
+    pounceEndTimer = null;
+    pounceActiveUntil = 0;
+    pounceSpriteActive = false;
+    $('character')?.classList.remove('laser-pounce');
+    $('pounce-shockwave')?.classList.remove('is-bursting');
+    $('widget').classList.remove('is-laser-pouncing');
+    if (current) {
+      if (current.characterUrl && $('maid-image').src !== current.characterUrl) {
+        $('maid-image').src = current.characterUrl;
+      }
+      renderCompanionPresenceState(current);
+    }
+  }, 1070);
+}
 
 function preloadWalkSprites(urls) {
   const list = Array.isArray(urls) ? urls.filter(Boolean) : [];
@@ -943,12 +1033,8 @@ function syncWalkSpriteAnimation(value, movingOnFoot, sprinting = false) {
       }, frameMs);
     }
   } else if (walkSpritePlaying) {
-    clearInterval(walkSpriteTimer);
-    walkSpriteTimer = null;
-    walkSpritePlaying = false;
-    walkSpriteSpeedMs = 0;
-    walkSpriteFrame = 0;
-    if (value?.characterUrl && $('maid-image').src !== value.characterUrl) {
+    stopWalkSpriteTimerOnly();
+    if (!pounceSpriteActive && value?.characterUrl && $('maid-image').src !== value.characterUrl) {
       $('maid-image').src = value.characterUrl;
     }
   }
@@ -1029,15 +1115,36 @@ function renderCompanionPresenceState(value) {
   const sleeping = value?.sleeping === true;
   const working = value?.agentActivity?.status === 'working';
   const laserActive = value?.laser?.active === true;
-  const laserChasing = laserActive && value?.laser?.phase === 'chasing';
-  const laserWatching = laserActive && value?.laser?.phase === 'watching';
-  const movingOnFoot = laserChasing || (value?.wandering?.active === true && !sleeping);
-  const musicDancing = value?.settings?.musicSync !== false && value?.media?.status === 'playing' && !sleeping && !laserActive && !movingOnFoot;
-  $('widget').classList.toggle('is-sleeping', sleeping && !laserActive);
-  $('widget').classList.toggle('is-agent-working', working && !sleeping && !laserActive);
+  const laserPhasePouncing = laserActive && value?.laser?.phase === 'pouncing';
+  const laserPouncing = laserPhasePouncing || Date.now() < pounceActiveUntil;
+  if (laserPhasePouncing && !pounceSpriteActive) {
+    triggerLaserPounce(value?.laser?.direction || -1, { withParticles: false });
+  } else if (!laserPouncing && pounceSpriteActive) {
+    clearTimeout(pounceEndTimer);
+    pounceEndTimer = null;
+    pounceSpriteActive = false;
+    $('character')?.classList.remove('laser-pounce');
+    $('pounce-shockwave')?.classList.remove('is-bursting');
+    if (value?.characterUrl && $('maid-image').src !== value.characterUrl) {
+      $('maid-image').src = value.characterUrl;
+    }
+  }
+  const laserChasing = laserActive && value?.laser?.phase === 'chasing' && !laserPouncing;
+  const laserWatching = laserActive && value?.laser?.phase === 'watching' && !laserPouncing;
+  const movingOnFoot = !laserPouncing && (laserChasing || (value?.wandering?.active === true && !sleeping));
+  const musicDancing = value?.settings?.musicSync !== false && value?.media?.status === 'playing' && !sleeping && !laserActive && !laserPouncing && !movingOnFoot;
+  const typingKpm = value?.settings?.typingRhythm !== false ? (Number(value?.typing?.kpm) || 0) : 0;
+  const typingLevel = value?.typing?.level || 'idle';
+  const typingRhythm = typingKpm >= 25 && !sleeping && !laserActive && !laserPouncing && !movingOnFoot && !musicDancing;
+  $('widget').classList.toggle('is-sleeping', sleeping && !laserActive && !laserPouncing);
+  $('widget').classList.toggle('is-agent-working', working && !sleeping && !laserActive && !laserPouncing);
   $('widget').classList.toggle('is-wandering', movingOnFoot);
   $('widget').classList.toggle('is-laser-watching', laserWatching);
+  $('widget').classList.toggle('is-laser-pouncing', laserPouncing);
   $('widget').classList.toggle('is-music-dancing', musicDancing);
+  $('widget').classList.toggle('is-typing-rhythm', typingRhythm);
+  $('widget').classList.toggle('is-typing-fast', typingRhythm && typingLevel === 'fast');
+  $('widget').classList.toggle('is-typing-blazing', typingRhythm && typingLevel === 'blazing');
   syncWalkSpriteAnimation(value, movingOnFoot, laserChasing);
   syncWanderPawTrail(movingOnFoot, laserChasing);
   syncMusicNoteParticles(musicDancing);
@@ -1045,6 +1152,9 @@ function renderCompanionPresenceState(value) {
   if (!badge) return;
   if (fileDropHover) {
     badge.textContent = t('🐟 丢给我吃掉？（移入回收站）');
+    badge.hidden = false;
+  } else if (laserPouncing) {
+    badge.textContent = t('🎯 扑中啦！');
     badge.hidden = false;
   } else if (laserWatching) {
     badge.textContent = t('🔴 放低一点喵！');
@@ -1073,6 +1183,7 @@ function renderDesk(value) {
     const pill = $('vital-agent-pill');
     const working = value.agentActivity?.status === 'working';
     const listening = value.settings?.musicSync !== false && value.media?.status === 'playing';
+    const typingActive = value.settings?.typingRhythm !== false && (Number(value.typing?.kpm) || 0) >= 25;
     pill.classList.toggle('is-working', working);
     pill.textContent = value.laser?.active
       ? t('🔴 追红点中')
@@ -1084,7 +1195,9 @@ function renderDesk(value) {
             ? t('🐾 溜达中')
             : listening
               ? t('🎵 听歌中')
-              : t('✨ 待命中');
+              : typingActive
+                ? t('⌨️ 敲码中')
+                : t('✨ 待命中');
   }
   renderMedia(value);
   renderAmbientUi();
@@ -1132,6 +1245,141 @@ function renderDesk(value) {
 for (const btn of document.querySelectorAll('[data-desk-tab]')) {
   btn.addEventListener('click', event => { event.stopPropagation(); selectDeskTab(btn.dataset.deskTab); });
 }
+
+function selectToolsTab(tabId) {
+  if (!['clipboard', 'typing'].includes(tabId)) return;
+  activeToolsTab = tabId;
+  for (const id of ['clipboard', 'typing']) {
+    const btn = $('tools-tab-' + id);
+    const panel = $('tools-panel-' + id);
+    const active = id === tabId;
+    if (btn) { btn.classList.toggle('is-active', active); btn.setAttribute('aria-selected', String(active)); }
+    if (panel) panel.hidden = !active;
+  }
+  reveal();
+}
+
+function renderClipboard(value) {
+  const listEl = $('clip-list');
+  if (!listEl) return;
+  const enabled = value?.settings?.clipboardHistory !== false;
+  const items = enabled && Array.isArray(value?.clipboard) ? value.clipboard : [];
+  if ($('clip-count')) $('clip-count').textContent = enabled ? `${items.length} / 15` : t('已关闭');
+  const clearBtn = $('clip-clear');
+  if (clearBtn) clearBtn.disabled = !enabled || !items.some(it => !it.pinned);
+  listEl.replaceChildren();
+  if (!enabled) {
+    const empty = document.createElement('div');
+    empty.className = 'clip-empty';
+    empty.textContent = t('剪贴板历史管家已关闭，可在「设置 → 交互与声音」开启');
+    listEl.append(empty);
+    return;
+  }
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'clip-empty';
+    empty.textContent = t('复制任意文本即可自动收录（仅存内存，自动跳过密钥）');
+    listEl.append(empty);
+    return;
+  }
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'clip-item' + (item.pinned ? ' is-pinned' : '');
+    const pin = document.createElement('button');
+    pin.type = 'button';
+    pin.className = 'clip-pin';
+    pin.textContent = '📌';
+    pin.title = t(item.pinned ? '取消置顶' : '置顶');
+    pin.setAttribute('aria-label', pin.title);
+    pin.addEventListener('click', async event => {
+      event.stopPropagation();
+      await window.maid.funAction?.({ mode: 'clip-pin', id: item.id });
+      reveal();
+    });
+    const textBtn = document.createElement('button');
+    textBtn.type = 'button';
+    textBtn.className = 'clip-text';
+    textBtn.textContent = item.preview || '';
+    textBtn.title = t('点击复制：{text}', { text: item.preview || '' });
+    textBtn.addEventListener('click', async event => {
+      event.stopPropagation();
+      await window.maid.funAction?.({ mode: 'clip-copy', id: item.id });
+      reveal();
+    });
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'clip-del';
+    del.textContent = '×';
+    del.title = t('删除');
+    del.setAttribute('aria-label', del.title);
+    del.addEventListener('click', async event => {
+      event.stopPropagation();
+      await window.maid.funAction?.({ mode: 'clip-remove', id: item.id });
+      reveal();
+    });
+    row.append(pin, textBtn, del);
+    listEl.append(row);
+  }
+}
+
+function renderTyping(value) {
+  const kpmEl = $('typing-kpm');
+  if (!kpmEl) return;
+  const enabled = value?.settings?.typingRhythm !== false;
+  const data = value?.typing || {};
+  const en = locale() === 'en';
+  const kpm = enabled ? Math.max(0, Math.round(Number(data.kpm) || 0)) : 0;
+  kpmEl.textContent = String(kpm);
+  const levelEl = $('typing-level');
+  const level = enabled ? (data.level || 'idle') : 'idle';
+  if (levelEl) {
+    levelEl.textContent = enabled
+      ? (en ? (data.labelEn || '☕ Idle') : (data.labelZh || '☕ 休息待机'))
+      : t('已关闭');
+    levelEl.className = 'typing-level' + (level === 'blazing' ? ' is-blazing' : level === 'fast' ? ' is-fast' : '');
+  }
+  const barsEl = $('typing-bars');
+  if (barsEl) {
+    const rawBars = Array.isArray(data.bars) && data.bars.length === 12 ? data.bars : new Array(12).fill(0);
+    if (barsEl.childElementCount !== 12) {
+      barsEl.replaceChildren(...Array.from({ length: 12 }, () => document.createElement('i')));
+    }
+    barsEl.classList.toggle('is-blazing', enabled && level === 'blazing');
+    for (let i = 0; i < 12; i++) {
+      const pct = enabled ? Math.max(8, Math.min(100, Math.round(Number(rawBars[i]) || 0))) : 8;
+      barsEl.children[i].style.height = `${pct}%`;
+    }
+  }
+  const statsEl = $('typing-stats');
+  if (statsEl) {
+    const todayKeys = Number(data.todayKeys) || 0;
+    const peakKpm = Number(data.peakKpm) || 0;
+    statsEl.textContent = enabled
+      ? t('今日 {today} 次 · 峰值 {peak} KPM', { today: tokenInteger.format(todayKeys), peak: peakKpm })
+      : t('可在「设置 → 交互与声音」开启');
+  }
+  if ($('typing-reset')) $('typing-reset').disabled = !enabled || !(Number(data.todayKeys) > 0);
+}
+
+function renderTools(value) {
+  if (!value) return;
+  renderClipboard(value);
+  renderTyping(value);
+}
+
+for (const btn of document.querySelectorAll('[data-tools-tab]')) {
+  btn.addEventListener('click', event => { event.stopPropagation(); selectToolsTab(btn.dataset.toolsTab); });
+}
+$('clip-clear')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'clip-clear' });
+  reveal();
+});
+$('typing-reset')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'typing-reset' });
+  reveal();
+});
 for (const btn of document.querySelectorAll('.ambient-btn')) {
   btn.addEventListener('click', event => {
     event.stopPropagation();
@@ -1240,12 +1488,11 @@ window.maid.onFunEvent?.(event => {
   if (event.switchPage && visibleBubblePages().includes(event.switchPage)) setMode(event.switchPage, false);
   if (event.funTab) selectFunTab(event.funTab);
   if (event.deskTab) selectDeskTab(event.deskTab);
-  if (event.particles) spawnParticles(event.particles);
+  if (event.toolsTab) selectToolsTab(event.toolsTab);
   if (event.kind === 'laser-pounce') {
-    $('character').classList.remove('laser-pounce');
-    void $('character').offsetWidth;
-    $('character').classList.add('laser-pounce');
-    setTimeout(() => $('character').classList.remove('laser-pounce'), 500);
+    triggerLaserPounce(event.direction, { withParticles: true });
+  } else if (event.particles) {
+    spawnParticles(event.particles);
   }
   if (event.bounce) bounce(true);
   if (event.alarm) {

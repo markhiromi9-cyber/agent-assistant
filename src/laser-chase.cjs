@@ -9,9 +9,10 @@
 const TICK_MS = 16; // ~60fps smooth chase & laser dot tracking
 const MAX_SPEED_PX_PER_SEC = 310;
 const ACCEL_PX_PER_SEC2 = 980;
-const POUNCE_REACH_X = 36;
-const WATCH_RANGE_X = 48;
-const POUNCE_COOLDOWN_MS = 1250;
+const POUNCE_REACH_X = 52;
+const WATCH_RANGE_X = 58;
+const POUNCE_COOLDOWN_MS = 1320;
+const POUNCE_HOLD_MS = 1050;
 const IDLE_AUTO_STOP_MS = 30_000;
 const EDGE_MARGIN = 8;
 
@@ -134,9 +135,12 @@ class LaserChaseEngine {
     if (this.posX === null) this.posX = bounds.x;
     if (this.posY === null) this.posY = bounds.y;
 
-    // During pounce celebration hold, stay put briefly so the user enjoys the leap
+    // During pounce celebration hold, keep pouncing pose cleanly through the full lunge & pin impact
     if (nowMs < this.pounceUntil) {
       this.velocityX = 0;
+      if (this.phase === 'pouncing' && nowMs >= this.pounceUntil - (POUNCE_COOLDOWN_MS - POUNCE_HOLD_MS)) {
+        this._setPhase('watching', this.direction);
+      }
       return;
     }
 
@@ -166,8 +170,12 @@ class LaserChaseEngine {
       this.velocityX = 0;
       this.pounceUntil = nowMs + POUNCE_COOLDOWN_MS;
       const dir = absDx > 2 ? (dx > 0 ? 1 : -1) : (this.direction || -1);
+      // Slide slightly toward the dot on impact so the forward pounce lands right over it
+      const lungeStep = clamp(dx * 0.45, -24, 24);
+      this.posX = clamp(this.posX + lungeStep, minX, maxX);
       this._setPhase('pouncing', dir);
-      this.onPounce?.({ x: Math.round(this.posX), y: Math.round(this.posY), cursor, area });
+      this.onStep?.({ x: Math.round(this.posX), y: Math.round(this.posY), area, cursor, direction: dir, phase: 'pouncing' });
+      this.onPounce?.({ x: Math.round(this.posX), y: Math.round(this.posY), direction: dir, cursor, area });
       return;
     }
 

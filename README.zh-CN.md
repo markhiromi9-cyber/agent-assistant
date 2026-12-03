@@ -8,12 +8,25 @@
 
 ## 界面预览
 
-| 星喵 · 实时时间与天气 | 银龙女仆（`v0.8.0` 新增） | 桌面小助手（监控 · 白噪音 · 便签） | 游乐场（运势 · 猜拳 · 投喂 · 激光笔） |
+| 星喵 · 实时时间与天气 | 专属扑中红点动作（`v0.10.0` 新增） | 效率工具 · 剪贴板管家（`v0.10.0`） | 效率工具 · 敲码节奏 KPM（`v0.10.0`） |
 | --- | --- | --- | --- |
-| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent 助手时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-dragon.png" width="195" alt="银龙女仆内置形象与冰紫星蓝气泡配色">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="桌面小助手：实时 CPU 内存监控、白噪音电台与极速便签">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="游乐场：今日运势、骰子、今天吃什么、猜拳与投喂">](docs/screenshots/widget-fun.png) |
+| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent 助手时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-pounce.png" width="195" alt="扑中红点时专属前扑立绘、三段式弧线扑抓与金红冲击波">](docs/screenshots/widget-pounce.png) | [<img src="docs/screenshots/widget-clipboard.png" width="195" alt="隐私优先剪贴板历史管家：置顶、一键回贴与自动跳过密钥">](docs/screenshots/widget-clipboard.png) | [<img src="docs/screenshots/widget-typing.png" width="195" alt="匿名敲码节奏统计：实时 KPM、12 柱律动曲线与峰值统计">](docs/screenshots/widget-typing.png) |
+
+| 银龙女仆（`v0.8.0` 新增） | 桌面小助手（监控 · 音乐 · 噪音 · 便签） | 游乐场（运势 · 猜拳 · 投喂 · 激光笔） |
+| --- | --- | --- |
+| [<img src="docs/screenshots/widget-dragon.png" width="210" alt="银龙女仆内置形象与冰紫星蓝气泡配色">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-desk.png" width="210" alt="桌面小助手：实时 CPU 内存监控、音乐切歌、白噪音与极速便签">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="210" alt="游乐场：今日运势、骰子、今天吃什么、猜拳与投喂">](docs/screenshots/widget-fun.png) |
 
 ## 核心功能
 
+- **🎯 专属流畅扑中红点动作（`v0.10.0` 重磅升级）**：
+  - 为**星喵-脆皮**与**银龙女仆**双内置形象分别打造高清透明**专属前扑立绘**（`starcat-fragile-pounce.png` / `silver-dragon-maid-pounce.png`）！
+  - 追到红点时自动触发**方向自适应三段式流畅扑抓编排**（蓄力后蹲 → 腾空弧线前扑 → 双爪按住冲击波），配合红点窗口爆裂光环、`🎯 扑中啦！` 提示与爪印星光粒子，扑击手感明显且丝滑。
+- **📋 隐私优先剪贴板历史管家（`v0.10.0` 新增）**：
+  - 全新「效率工具 → 📋 剪贴板」标签页自动收录最近 **15** 条不重复复制文本，支持 **📌 置顶**、单击**一键复制回剪贴板**、单条删除与清空未置顶。
+  - **纯内存驻留不落盘、不对 MCP 暴露**，并自动识别跳过 API Key（`sk-` / `AIza` / `ghp_` / `AKIA`）、私钥与 JWT 等敏感内容。
+- **⌨️ 匿名敲码节奏统计与律动（`v0.10.0` 新增）**：
+  - 「效率工具 → 敲码」实时展示 15 秒滑动 **KPM（每分钟敲击数）**、12 柱律动波形条、节奏段位（`☕ 休息待机` / `⌨️ 稳步敲码` / `⚡ 手感火热` / `🔥 暴走编码`）、今日敲码总数与历史峰值 KPM；敲码时桌宠还会像 BongoCat 一样随手速轻快弹跳，暴走编码或每破 1,000 次自动欢呼奖励 `+5 XP`！
+  - **严格隐私设计**：仅匿名计数按键触发脉冲整数（不安装全局键盘钩子、绝不记录任何按键名或输入字符），仅持久化每日汇总计数。
 - **🔌 双端同时连接：Antigravity + 本机 Codex（`v0.9.0` 新增）**：
   - 同时读取本机 **Google Antigravity**（`~/.gemini/antigravity*`）与 **OpenAI Codex**（`~/.codex`，支持在「设置 → 常规设置」自定义 `CODEX_HOME` 路径）：实时汇总双端今日/本周/最近一轮用量，在「对话状态」页同时查看 `[AG]` 与 `[Codex]` 会话的真实上下文占比、Git 未提交文件数与压缩次数，实时感应 Codex 工作中/完工弹跳提醒，并提供**一键接入 Codex MCP**（写入 `~/.codex/config.toml`），不读取任何凭证。
 - **🎵 系统音乐联动 + 音符律动 + 迷你切歌控制（`v0.9.0` 新增）**：
@@ -58,7 +71,7 @@
   - 提供 **`get_widget_status`**、**`control_widget`**（`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `wander` / `laser` / `settings`）以及 **`play_with_maid`** 娱乐工具，可在 Antigravity 对话中直接让星喵抽签、掷骰子、选午饭、猜拳、喂小鱼干、开番茄钟、自主漫步、逗猫激光笔或撒花庆祝。
   - 本地仅监听 `127.0.0.1` 回环地址并使用每次启动随机生成的 Bearer Token（保存在 `~/.antigravity-maid-widget/control.json`）。
 - **气泡自由排序与伴侣聊天**：
-  - 9 页核心气泡（**时间与天气**、**桌面小助手**、**星喵游乐场**、**专注番茄钟**、**对话状态**、**今日用量**、**本周用量**、**最近一轮**、**女仆台词**）支持拖拽排序（SortableJS）、单独隐藏与星标设启动默认页；内置可选的桌宠聊天与长期记忆管理面板。
+  - 10 页核心气泡（**时间与天气**、**桌面小助手**、**效率工具**、**星喵游乐场**、**专注番茄钟**、**对话状态**、**今日用量**、**本周用量**、**最近一轮**、**女仆台词**）支持拖拽排序（SortableJS）、单独隐藏与星标设启动默认页；内置可选的桌宠聊天与长期记忆管理面板。
 
 ## 快速开始
 
