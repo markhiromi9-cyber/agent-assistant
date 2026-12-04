@@ -1,8 +1,8 @@
 {
   "name": "antigravity-maid-widget",
   "displayName": "Agent 助手 (Agent Assistant)",
-  "version": "1.3.0",
-  "description": "Control and play with your local Agent 助手 desktop companion (real WASAPI beat-synced swaying, synced multi-language singing lyrics, bespoke listening expressions, Windows native screen OCR & instant translation, laser pounce sprites, clipboard manager, typing KPM, Antigravity + Codex dual-agent sync).",
+  "version": "1.4.0",
+  "description": "Control and play with your local Agent 助手 desktop companion (silky beat-synced left-right pendulum sway, dedicated artistic progressive karaoke lyrics bubble, bespoke headphone listening expressions, Windows native screen OCR & translation, laser pounce, clipboard manager, typing KPM, Antigravity + Codex dual-agent sync).",
   "logo": "assets/logo.png",
   "suggestedPrompts": [
     "Draw today's coding fortune with my Starcat maid widget",

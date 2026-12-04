@@ -1529,7 +1529,8 @@ async function handleFunCommand(input = {}) {
       return { ok: true };
     }
     case 'lyrics-lang': {
-      const nextLang = LYRICS_LANGUAGES.includes(input.lang) ? input.lang : 'bilingual';
+      const rawLang = input.language || input.lang;
+      const nextLang = LYRICS_LANGUAGES.includes(rawLang) ? rawLang : 'bilingual';
       updateSettings({ lyricsLang: nextLang });
       return { ok: true, language: nextLang, lyrics: currentLyrics() };
     }
@@ -1935,9 +1936,6 @@ else {
           const isPlaying = settings.musicSync !== false && m?.status === 'playing';
           beatService?.setActive(isPlaying);
           void lyricsService?.syncForMedia(settings.musicSync !== false ? m : { active: false }, settings.lyricsLang);
-          if (settings.autoLyricsBubble === true && isPlaying && !wasMusicPlaying && !quitting) {
-            sendFunEvent({ kind: 'music-started', switchPage: 'lyrics' });
-          }
           wasMusicPlaying = isPlaying;
           if (!quitting && widget && !widget.isDestroyed()) broadcastWidgetState();
         },

@@ -146,19 +146,23 @@ app.whenReady().then(async () => {
   await widgetWin.loadFile(path.join(root, 'src', 'index.html'));
   await waitUntil(widgetWin, `(async () => {
     const img = document.getElementById('maid-image');
-    const bubble = document.getElementById('bubble');
-    const content = document.querySelector('.bubble-content');
+    const singing = document.getElementById('singing-bubble');
     if (!img || !img.complete || img.naturalWidth < 100) return false;
     try { await img.decode(); } catch {}
-    return !bubble.classList.contains('hidden-bubble')
-      && parseFloat(getComputedStyle(bubble).opacity) >= 0.99
-      && parseFloat(getComputedStyle(content).opacity) >= 0.99;
+    return singing && !singing.hidden
+      && !singing.classList.contains('hidden-bubble')
+      && parseFloat(getComputedStyle(singing).opacity) >= 0.99
+      && document.querySelectorAll('#singing-main .k-tok').length >= 6;
   })()`);
 
+  // Send a live beat packet and verify exclusive pure pendulum sway + auto-switched singing bubble + progressive karaoke tokens!
+  widgetWin.webContents.send('beat', demoBeat());
+  await new Promise(r => setTimeout(r, 380));
   const check = await widgetWin.webContents.executeJavaScript(`({
     title: document.title,
     imgComplete: document.getElementById('maid-image').complete,
     imgWidth: document.getElementById('maid-image').naturalWidth,
+    imgAnimation: getComputedStyle(document.getElementById('maid-image')).animationName,
     clockTime: document.getElementById('clock-time').textContent,
     weatherTemp: document.getElementById('weather-temp').textContent,
     weatherCondition: document.getElementById('weather-condition').textContent,
@@ -168,35 +172,47 @@ app.whenReady().then(async () => {
     hasLyricsView: Boolean(document.getElementById('lyrics-view')),
     musicDancing: document.getElementById('widget').classList.contains('is-music-dancing'),
     usingMusicSprite: document.getElementById('maid-image').src.includes('starcat-fragile-music.png'),
+    singingStageActive: document.getElementById('widget').classList.contains('is-singing-stage'),
+    singingVisible: !document.getElementById('singing-bubble').hidden && !document.getElementById('singing-bubble').classList.contains('hidden-bubble'),
+    normalHiddenWhileSinging: document.getElementById('bubble').classList.contains('hidden-bubble'),
+    karaokeTokenCount: document.querySelectorAll('#singing-main .k-tok').length,
+    karaokeDoneCount: document.querySelectorAll('#singing-main .k-tok.is-done').length,
+    karaokeFutureCount: document.querySelectorAll('#singing-main .k-tok.is-future').length,
+    singingSubText: document.getElementById('singing-sub').textContent,
     mediaPillVisible: !document.getElementById('weather-media-pill').hidden,
     themeChar: document.getElementById('widget').dataset.themeCharacter,
-    bubbleHidden: document.getElementById('bubble').classList.contains('hidden-bubble'),
-    bubbleOpacity: parseFloat(getComputedStyle(document.getElementById('bubble')).opacity),
   })`);
   if (!check.imgComplete || check.imgWidth < 100) throw new Error('Sprite failed to load: ' + JSON.stringify(check));
   if (check.themeChar !== 'starcat-fragile') throw new Error('Theme mismatch: ' + JSON.stringify(check));
-  if (check.bubbleHidden || check.bubbleOpacity < 0.99) throw new Error('Bubble not visible: ' + JSON.stringify(check));
   if (check.hasQuotaView) throw new Error('Quota view should be completely removed!');
   if (!check.hasLaserToggle) throw new Error('Laser toggle button missing in Playground Pet panel!');
+  if (check.imgAnimation !== 'none') throw new Error('Character image animation should be suppressed during music sway: ' + JSON.stringify(check));
   if (!check.hasMediaTab || !check.hasLyricsView || !check.musicDancing || !check.usingMusicSprite || !check.mediaPillVisible) throw new Error('Music sync / headphone sprite check failed: ' + JSON.stringify(check));
+  if (!check.singingStageActive || !check.singingVisible || !check.normalHiddenWhileSinging || check.karaokeTokenCount < 6 || check.karaokeDoneCount < 1 || check.karaokeFutureCount < 1) {
+    throw new Error('Dedicated progressive karaoke singing bubble check failed: ' + JSON.stringify(check));
+  }
   if (!/^\d{2}:\d{2}$/.test(check.clockTime) || !check.weatherTemp.includes('22')) {
     throw new Error('Time & weather view did not render: ' + JSON.stringify(check));
   }
 
-  // Send a synthetic live beat packet and verify beat BPM badge + synced multi-language singing lyrics!
-  widgetWin.webContents.send('beat', demoBeat());
-  await widgetWin.webContents.executeJavaScript(`document.getElementById('weather-media-pill').click(); true`);
-  const lyricsOk = await waitUntil(widgetWin, `!document.getElementById('lyrics-view').hidden && !document.getElementById('lyrics-active-card').hidden && document.getElementById('lyrics-main').textContent.length > 0 && document.getElementById('lyrics-sub').textContent.length > 0 && !document.getElementById('lyrics-bpm').hidden`);
-  if (!lyricsOk) throw new Error('Lyrics singing view or live BPM badge failed to render');
   if (screenshotDir) {
     fs.mkdirSync(screenshotDir, { recursive: true });
-    await new Promise(r => setTimeout(r, 350));
     fs.writeFileSync(path.join(screenshotDir, 'widget-lyrics.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
   }
-  // Return to weather page with music paused for classic weather screenshot
+
+  // Click Back button inside singing bubble -> dismisses singing stage for this track and restores normal Clock & Weather bubble!
+  await widgetWin.webContents.executeJavaScript(`document.getElementById('singing-back').click(); true`);
+  const backOk = await waitUntil(widgetWin, `document.getElementById('singing-bubble').hidden && !document.getElementById('bubble').classList.contains('hidden-bubble') && parseFloat(getComputedStyle(document.getElementById('bubble')).opacity) >= 0.99 && !document.getElementById('weather-view').hidden`);
+  if (!backOk) throw new Error('Back button failed to restore normal bubble');
+
+  // Verify dismissal persists across state updates while same song keeps playing, then pause for classic weather shot
+  widgetWin.webContents.send('state', demoState);
+  await new Promise(r => setTimeout(r, 120));
+  const stillDismissed = await widgetWin.webContents.executeJavaScript(`document.getElementById('singing-bubble').hidden`);
+  if (!stillDismissed) throw new Error('Singing bubble unexpectedly re-opened on same track after dismissal');
+
   demoState.media = { ...demoMedia(), status: 'paused' };
   widgetWin.webContents.send('state', demoState);
-  await widgetWin.webContents.executeJavaScript(`document.getElementById('previous-page').click(); document.getElementById('previous-page').click(); true`);
   await waitUntil(widgetWin, `!document.getElementById('weather-view').hidden && document.getElementById('maid-image').src.includes('starcat-fragile.png') && document.getElementById('maid-image').complete`);
 
   if (screenshotDir) {
@@ -204,7 +220,7 @@ app.whenReady().then(async () => {
     await new Promise(r => setTimeout(r, 350));
     fs.writeFileSync(path.join(screenshotDir, 'widget-weather.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
-    // Resume playing for Desk Music & Silver Dragon Maid headphone screenshots
+    // Resume playing on same trackGeneration (stays dismissed on normal bubble so we can capture Desk & Music mini-player cleanly!)
     demoState.media = demoMedia();
     widgetWin.webContents.send('state', demoState);
     await waitUntil(widgetWin, `document.getElementById('maid-image').src.includes('starcat-fragile-music.png') && document.getElementById('maid-image').complete`);
@@ -263,27 +279,29 @@ app.whenReady().then(async () => {
     demoState.wandering = { enabled: false, active: false, phase: 'paused', direction: 0 };
     widgetWin.webContents.send('state', demoState);
 
-    // Switch to built-in Silver Dragon Maid: first capture bespoke headphone listening screenshot, then pause for idle & walk!
+    // Switch to built-in Silver Dragon Maid with a new trackGeneration -> auto-opens dedicated celestial artistic singing bubble!
     demoState.activeCharacterId = dragon.id;
     demoState.characterUrl = dragon.url;
     demoState.walkUrls = dragon.walkUrls || [];
     demoState.pounceUrl = dragon.pounceUrl || '';
     demoState.musicUrl = dragon.musicUrl || '';
     demoState.characterName = dragon.name;
-    demoState.settings = sanitize({ ...demoState.settings, activeCharacterId: dragon.id, mode: 'lyrics' });
-    demoState.settingsRevision++;
-    widgetWin.webContents.send('state', demoState);
-    widgetWin.webContents.send('beat', demoBeat());
-    await waitUntil(widgetWin, `document.getElementById('widget').dataset.themeCharacter === 'silver-dragon-maid' && document.getElementById('maid-image').src.includes('silver-dragon-maid-music.png') && document.getElementById('maid-image').complete`);
-    await new Promise(r => setTimeout(r, 250));
-    fs.writeFileSync(path.join(screenshotDir, 'widget-dragon-music.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
-
-    demoState.media = { ...demoMedia(), status: 'paused' };
+    demoState.media = { ...demoMedia(), trackGeneration: 2, positionMs: 16_300, lastUpdatedUtcMs: Date.now() };
     demoState.settings = sanitize({ ...demoState.settings, activeCharacterId: dragon.id, mode: 'weather' });
     demoState.settingsRevision++;
     widgetWin.webContents.send('state', demoState);
-    await waitUntil(widgetWin, `document.getElementById('maid-image').src.includes('silver-dragon-maid.png') && document.getElementById('maid-image').complete`);
-    await new Promise(r => setTimeout(r, 250));
+    widgetWin.webContents.send('beat', demoBeat());
+    await waitUntil(widgetWin, `document.getElementById('widget').dataset.themeCharacter === 'silver-dragon-maid' && !document.getElementById('singing-bubble').hidden && parseFloat(getComputedStyle(document.getElementById('singing-bubble')).opacity) >= 0.99 && document.getElementById('maid-image').src.includes('silver-dragon-maid-music.png') && document.getElementById('maid-image').complete`);
+    await new Promise(r => setTimeout(r, 320));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-dragon-music.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    // Pause music -> automatically restores normal Clock & Weather bubble and idle dragon sprite!
+    demoState.media = { ...demoMedia(), trackGeneration: 2, status: 'paused' };
+    demoState.settings = sanitize({ ...demoState.settings, activeCharacterId: dragon.id, mode: 'weather' });
+    demoState.settingsRevision++;
+    widgetWin.webContents.send('state', demoState);
+    await waitUntil(widgetWin, `document.getElementById('singing-bubble').hidden && !document.getElementById('bubble').classList.contains('hidden-bubble') && document.getElementById('maid-image').src.includes('silver-dragon-maid.png') && document.getElementById('maid-image').complete`);
+    await new Promise(r => setTimeout(r, 280));
     fs.writeFileSync(path.join(screenshotDir, 'widget-dragon.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
     demoState.wandering = { enabled: true, active: true, phase: 'strolling', direction: -1 };

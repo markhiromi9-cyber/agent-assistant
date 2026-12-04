@@ -393,18 +393,80 @@ function showNotice(message) {
     noticeTimer = null; $('notice').hidden = true;
   }, 5000);
 }
+let singingSurfaceActive = false;
+let singingManualOpen = false;
+let singingDismissedGen = -1;
+let singingLastTrackGen = -1;
+
+function isNormalBubbleInputFocused() {
+  const el = document.activeElement;
+  if (!el || el === document.body) return false;
+  return Boolean(el.closest('#bubble') && el.matches('input,textarea,select'));
+}
+
+function shouldShowSingingBubble(value = current) {
+  if (!value || value.settings?.showBubble === false || value.settings?.musicSync === false) return false;
+  const media = value.media || {};
+  if (media.active !== true) return false;
+  if (singingManualOpen) return true;
+  if (media.status !== 'playing') return false;
+  if (value.settings?.autoLyricsBubble === false) return false;
+  if (!visibleBubblePages().includes('lyrics')) return false;
+  const gen = Number(media.trackGeneration) || 0;
+  if (singingDismissedGen === gen) return false;
+  if (isNormalBubbleInputFocused() || miniChat?.isExpanded) return false;
+  return true;
+}
+
+function syncBubbleSurface(value = current) {
+  const next = shouldShowSingingBubble(value);
+  const changed = next !== singingSurfaceActive;
+  singingSurfaceActive = next;
+  $('widget')?.classList.toggle('is-singing-stage', singingSurfaceActive);
+  const enabled = value?.settings?.showBubble !== false;
+  if (changed || singingSurfaceActive) {
+    setBubbleVisible(enabled);
+  }
+  if (changed) {
+    if (singingSurfaceActive) {
+      clearTimeout(hideTimer);
+      updateSingingStage(value, true);
+      syncKaraokeLoop(true);
+    } else {
+      syncKaraokeLoop(false);
+      if (document.activeElement?.closest('#singing-bubble')) document.activeElement.blur();
+      reveal();
+    }
+  }
+}
+
 function reveal() {
   clearTimeout(hideTimer);
   const enabled = current?.settings.showBubble !== false;
   setBubbleVisible(enabled);
-  if (enabled && current?.settings.autoHideSeconds && !miniChat?.isExpanded && document.activeElement !== $('todo-input') && document.activeElement !== $('lyrics-lang')) hideTimer = setTimeout(() => setBubbleVisible(false), current.settings.autoHideSeconds * 1000);
+  const singingLive = singingSurfaceActive && current?.media?.status === 'playing';
+  if (enabled && !singingLive && current?.settings.autoHideSeconds && !miniChat?.isExpanded && document.activeElement !== $('todo-input') && document.activeElement !== $('lyrics-lang') && document.activeElement !== $('singing-lang')) {
+    hideTimer = setTimeout(() => setBubbleVisible(false), current.settings.autoHideSeconds * 1000);
+  }
 }
 function setBubbleVisible(visible) {
   if (!visible) miniChat?.setExpanded(false, false);
-  $('bubble').classList.toggle('hidden-bubble', !visible);
-  $('bubble').inert = !visible;
-  $('bubble').setAttribute('aria-hidden', String(!visible));
-  document.querySelectorAll('.thought-dot').forEach(el => el.classList.toggle('hidden-dots', !visible));
+  const showSinging = visible && singingSurfaceActive;
+  const showNormal = visible && !singingSurfaceActive;
+  const bubbleEl = $('bubble');
+  const singingEl = $('singing-bubble');
+  if (bubbleEl) {
+    bubbleEl.classList.toggle('hidden-bubble', !showNormal);
+    bubbleEl.inert = !showNormal;
+    bubbleEl.setAttribute('aria-hidden', String(!showNormal));
+  }
+  if (singingEl) {
+    singingEl.hidden = !singingSurfaceActive;
+    singingEl.classList.toggle('hidden-bubble', !showSinging);
+    singingEl.inert = !showSinging;
+    singingEl.setAttribute('aria-hidden', String(!showSinging));
+  }
+  document.querySelectorAll('.thought-dot').forEach(el => el.classList.toggle('hidden-dots', !showNormal));
 }
 function notice(message) {
   showNotice(message);
@@ -562,7 +624,7 @@ function cancelTalkPointer() { if (talkPointer !== null) { talkPointer = null; r
 $('talk').addEventListener('pointercancel', cancelTalkPointer);
 $('talk').addEventListener('lostpointercapture', cancelTalkPointer);
 window.addEventListener('blur', cancelTalkPointer);
-$('talk').addEventListener('click', event => { if(!visibleBubblePages().includes('phrase')) notice('台词页已隐藏，可在设置中开启'); else if(mode === 'phrase' && !conversationVisible) nextPhrase(); else setMode('phrase'); if (event.detail === 0) bounce(); });
+$('talk').addEventListener('click', event => { if (singingSurfaceActive) { singingManualOpen = false; singingDismissedGen = Number(current?.media?.trackGeneration) || 0; syncBubbleSurface(current); } if(!visibleBubblePages().includes('phrase')) notice('台词页已隐藏，可在设置中开启'); else if(mode === 'phrase' && !conversationVisible) nextPhrase(); else setMode('phrase'); if (event.detail === 0) bounce(); });
 $('settings').addEventListener('click', () => window.maid.action('settings'));
 $('hide').addEventListener('click', () => window.maid.action('hide'));
 document.addEventListener('contextmenu', e => { e.preventDefault(); window.maid.action('settings'); });
@@ -580,11 +642,11 @@ window.addEventListener('beforeunload', dismissNotices);
 $('character').addEventListener('transitionend', event => {
   if (event.target === $('character') && event.propertyName === 'transform' && !interactionHeld) $('widget').classList.remove('drag-interaction');
 });
-for (const target of [$('character'), $('bubble')]) {
+for (const target of [$('character'), $('bubble'), $('singing-bubble')].filter(Boolean)) {
   let start, moved = false;
   target.addEventListener('pointerdown', e => { if(e.button !== 0 || start || e.target.closest('button,select,option,input,form')) return; start = {x:e.screenX,y:e.screenY,pointerId:e.pointerId,interaction:target.id === 'character' && pressInteraction()}; moved = false; target.setPointerCapture(e.pointerId); window.maid.drag('start'); });
   target.addEventListener('pointermove', e => { if(!start || start.pointerId !== e.pointerId) return; if(e.buttons === 0) { cancel(e); return; } if(Math.hypot(e.screenX-start.x,e.screenY-start.y)>4) { if(!moved) { if(start.interaction && interactionHeld) { $('widget').classList.add('drag-interaction'); for(const id of ['character','bubble-motion']) $(id).classList.add('interaction-pressed'); } clearBounceMotion(true); } moved=true; } if(moved) window.maid.drag('move'); });
-  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else if(mode === 'desk' || mode === 'lyrics' || mode === 'tools' || mode === 'fun' || mode === 'pomodoro' || mode === 'chat') reveal(); else void doRefresh(); } else { handleCharacterPet(e); if(mode==='phrase') nextPhrase(); } } };
+  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'singing-bubble') { reveal(); } else if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else if(mode === 'desk' || mode === 'lyrics' || mode === 'tools' || mode === 'fun' || mode === 'pomodoro' || mode === 'chat') reveal(); else void doRefresh(); } else { handleCharacterPet(e); if(mode==='phrase') nextPhrase(); } } };
   const cancel = e => { if(start && start.pointerId === e.pointerId) { const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); clearBounceMotion(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); } };
   target.addEventListener('pointerup', finish);
   target.addEventListener('pointercancel', cancel);
@@ -1094,15 +1156,18 @@ const reducedMotionQuery = typeof window.matchMedia === 'function' ? window.matc
 const beatState = {
   active: false,
   bpm: 112,
+  anchorRate: 112 / 60,
+  anchorPhase: 0,
+  anchorPerfMs: 0,
+  anchorGen: -1,
   confidence: 0,
-  energy: 0,
-  kick: 0,
   silent: true,
-  lastPacketAt: 0,
-  phase: 0,
-  phaseInitialized: false,
-  smoothAmp: 0,
-  lastFrameAt: 0,
+  hasLiveAudio: false,
+  lastPacketPerfMs: 0,
+  q: 0,
+  v: 112 / 60,
+  gain: 0,
+  lastFramePerfMs: 0,
   rafId: null,
   lastNoteAt: 0,
 };
@@ -1110,16 +1175,13 @@ const beatState = {
 function resetBeatStage() {
   const stage = $('beat-stage');
   if (!stage) return;
-  stage.style.setProperty('--beat-y', '0px');
   stage.style.setProperty('--beat-rot', '0deg');
-  stage.style.setProperty('--beat-sx', '1');
-  stage.style.setProperty('--beat-sy', '1');
 }
 
 function updateLyricsBpmBadge() {
   const badge = $('lyrics-bpm');
   if (!badge) return;
-  const fresh = Date.now() - beatState.lastPacketAt < 3500;
+  const fresh = beatState.hasLiveAudio && (performance.now() - beatState.lastPacketPerfMs) < 3500;
   const show = beatState.active && fresh && !beatState.silent && beatState.confidence >= 0.2 && beatState.bpm >= 60 && beatState.bpm <= 190;
   badge.hidden = !show;
   if (show) {
@@ -1130,34 +1192,40 @@ function updateLyricsBpmBadge() {
 
 function handleBeatPacket(packet) {
   if (!packet || typeof packet !== 'object') return;
-  const now = Date.now();
+  const nowPerf = performance.now();
   const nextBpm = Number(packet.bpm);
   if (Number.isFinite(nextBpm) && nextBpm >= 60 && nextBpm <= 190) {
     beatState.bpm = nextBpm;
   }
+  const nextRate = Number(packet.rate);
+  beatState.anchorRate = Number.isFinite(nextRate) && nextRate > 0.6 && nextRate < 4.2
+    ? nextRate
+    : (beatState.bpm / 60);
   const conf = Number(packet.confidence);
   beatState.confidence = Number.isFinite(conf) ? Math.max(0, Math.min(1, conf)) : 0;
-  const energy = Number(packet.energy);
-  beatState.energy = Number.isFinite(energy) ? Math.max(0, Math.min(1, energy)) : 0;
   beatState.silent = packet.silent === true;
-  beatState.lastPacketAt = now;
+  beatState.hasLiveAudio = true;
+  beatState.lastPacketPerfMs = nowPerf;
 
   const beatPos = Number(packet.beat);
+  const gen = Number.isFinite(Number(packet.gen)) ? Number(packet.gen) : 0;
   if (Number.isFinite(beatPos)) {
-    if (!beatState.phaseInitialized || Math.abs(beatPos - beatState.phase) > 2.5) {
-      beatState.phase = beatPos;
-      beatState.phaseInitialized = true;
-    } else {
-      beatState.phase += (beatPos - beatState.phase) * 0.28;
+    beatState.anchorPhase = beatPos;
+    beatState.anchorPerfMs = nowPerf;
+    if (beatState.anchorGen !== gen || beatState.gain < 0.02) {
+      beatState.anchorGen = gen;
+      if (beatState.gain < 0.02) {
+        beatState.q = beatPos;
+        beatState.v = beatState.anchorRate;
+      }
     }
   }
 
-  if (packet.hit && !beatState.silent) {
-    const onset = Number(packet.onset);
-    const strength = Number.isFinite(onset) ? Math.max(0.25, Math.min(1, onset)) : 0.6;
-    beatState.kick = Math.max(beatState.kick, strength);
-    if (beatState.active && !document.hidden && !reducedMotionQuery?.matches && now - beatState.lastNoteAt > 720) {
-      beatState.lastNoteAt = now;
+  // Spawn floating notes gently on credible beats (never alters sway pose!)
+  if (packet.hit && !beatState.silent && beatState.active && !document.hidden && !reducedMotionQuery?.matches) {
+    const wallNow = Date.now();
+    if (wallNow - beatState.lastNoteAt > 1150) {
+      beatState.lastNoteAt = wallNow;
       const mirrored = $('widget').classList.contains('is-mirrored');
       spawnParticles('notes', { x: mirrored ? 136 : 244, y: 274 });
     }
@@ -1165,50 +1233,54 @@ function handleBeatPacket(packet) {
   updateLyricsBpmBadge();
 }
 
-function tickBeatFrame(nowMs) {
+function tickBeatFrame(nowPerf) {
   beatState.rafId = null;
   if (!beatState.active || document.hidden || reducedMotionQuery?.matches) {
     resetBeatStage();
     return;
   }
-  const dt = beatState.lastFrameAt ? Math.min(0.08, Math.max(0.004, (nowMs - beatState.lastFrameAt) / 1000)) : 0.016;
-  beatState.lastFrameAt = nowMs;
+  const dt = beatState.lastFramePerfMs
+    ? Math.min(0.05, Math.max(0.004, (nowPerf - beatState.lastFramePerfMs) / 1000))
+    : 0.016;
+  beatState.lastFramePerfMs = nowPerf;
 
-  beatState.phase += dt * (beatState.bpm / 60);
-  beatState.kick *= Math.exp(-dt * 9.5);
+  const packetAgeSec = beatState.hasLiveAudio ? Math.max(0, (nowPerf - beatState.lastPacketPerfMs) / 1000) : 99;
+  const freshLive = beatState.hasLiveAudio && packetAgeSec < 2.2;
 
-  const wallNow = Date.now();
-  const hasLiveAudio = wallNow - beatState.lastPacketAt < 2600;
-  let targetAmp = 0.55;
-  if (hasLiveAudio) {
-    if (beatState.silent) {
-      targetAmp = 0;
-      beatState.kick *= 0.72;
+  // Strictly positive monotonic angular velocity PLL (zero backward jumps, zero kick jitter!)
+  let vTarget = beatState.bpm / 60;
+  if (freshLive && !beatState.silent) {
+    const anchorAge = Math.max(0, (nowPerf - beatState.anchorPerfMs) / 1000);
+    const projectedP = beatState.anchorPhase + beatState.anchorRate * anchorAge;
+    const err = projectedP - beatState.q;
+    if (Math.abs(err) > 4.0 && beatState.gain < 0.04) {
+      beatState.q = projectedP;
     } else {
-      const energyBoost = Math.min(1, Math.sqrt(beatState.energy) * 1.15);
-      const confBoost = 0.38 + beatState.confidence * 0.62;
-      targetAmp = Math.max(0.22, Math.min(1, energyBoost * confBoost));
+      const maxTrim = 0.08 * beatState.anchorRate;
+      const trim = Math.max(-maxTrim, Math.min(maxTrim, err / 0.65));
+      vTarget = beatState.anchorRate + trim;
     }
   }
-  beatState.smoothAmp += (targetAmp - beatState.smoothAmp) * Math.min(1, dt * (targetAmp < beatState.smoothAmp ? 5.5 : 9.0));
+  vTarget = Math.max(0.8, Math.min(3.4, vTarget));
+  beatState.v += (vTarget - beatState.v) * (1 - Math.exp(-dt / 0.22));
+  beatState.q += beatState.v * dt;
+
+  // Steady gain while audible (no mid-stroke loudness trembling!), smooth settle on silence
+  let targetGain = 0;
+  if (freshLive) {
+    targetGain = beatState.silent ? 0 : 1;
+  } else if (!beatState.hasLiveAudio) {
+    // Demo mode / fallback before first real packet arrives
+    targetGain = 1;
+  }
+  const gainTau = targetGain > beatState.gain ? 0.35 : 0.55;
+  beatState.gain += (targetGain - beatState.gain) * (1 - Math.exp(-dt / gainTau));
 
   const stage = $('beat-stage');
   if (stage) {
-    const amp = beatState.smoothAmp;
-    const kick = beatState.kick;
-    // Left-right pendulum crosses once per beat (2 beats per full cycle), while vertical bounce hits every beat!
-    const swayWave = Math.sin(beatState.phase * Math.PI);
-    const bounceWave = Math.pow(Math.abs(Math.sin(beatState.phase * Math.PI)), 1.35);
-    const rotDeg = swayWave * (3.6 * amp + 1.1 * kick);
-    const liftPx = -(bounceWave * 5.2 * amp + kick * 5.8);
-    const squash = kick * 0.042 + bounceWave * 0.016 * amp;
-    const sx = 1 - squash * 0.55;
-    const sy = 1 + squash;
-
-    stage.style.setProperty('--beat-y', `${liftPx.toFixed(2)}px`);
-    stage.style.setProperty('--beat-rot', `${rotDeg.toFixed(2)}deg`);
-    stage.style.setProperty('--beat-sx', sx.toFixed(4));
-    stage.style.setProperty('--beat-sy', sy.toFixed(4));
+    // Pure, silky left-right pendulum sway only: alternates -2.5° and +2.5° on each beat!
+    const rotDeg = -2.5 * beatState.gain * Math.cos(Math.PI * beatState.q);
+    stage.style.setProperty('--beat-rot', `${rotDeg.toFixed(3)}deg`);
   }
   updateLyricsBpmBadge();
   beatState.rafId = requestAnimationFrame(tickBeatFrame);
@@ -1219,7 +1291,7 @@ function syncBeatMotionLoop(active) {
   beatState.active = shouldRun;
   if (shouldRun) {
     if (!beatState.rafId) {
-      beatState.lastFrameAt = 0;
+      beatState.lastFramePerfMs = 0;
       beatState.rafId = requestAnimationFrame(tickBeatFrame);
     }
   } else {
@@ -1227,9 +1299,8 @@ function syncBeatMotionLoop(active) {
       cancelAnimationFrame(beatState.rafId);
       beatState.rafId = null;
     }
-    beatState.smoothAmp = 0;
-    beatState.kick = 0;
-    beatState.phaseInitialized = false;
+    beatState.gain = 0;
+    beatState.lastFramePerfMs = 0;
     resetBeatStage();
   }
   updateLyricsBpmBadge();
@@ -1240,11 +1311,10 @@ function syncMusicNoteParticles(active) {
   if (active && !musicNoteTimer) {
     musicNoteTimer = setInterval(() => {
       if (document.hidden || current?.settings?.musicSync === false || current?.media?.status !== 'playing') return;
-      const now = Date.now();
-      // If live beat onsets are already spawning notes, don't double-spawn
-      if (now - beatState.lastNoteAt < 1200) return;
-      if (now - beatState.lastPacketAt < 2600 && beatState.silent) return;
-      beatState.lastNoteAt = now;
+      const wallNow = Date.now();
+      if (wallNow - beatState.lastNoteAt < 1350) return;
+      if (beatState.hasLiveAudio && (performance.now() - beatState.lastPacketPerfMs) < 2500 && beatState.silent) return;
+      beatState.lastNoteAt = wallNow;
       const mirrored = $('widget').classList.contains('is-mirrored');
       spawnParticles('notes', { x: mirrored ? 136 : 244, y: 274 });
     }, 1750);
@@ -1672,7 +1742,9 @@ $('weather-ambient-pill')?.addEventListener('click', event => {
 $('weather-media-pill')?.addEventListener('click', event => {
   event.stopPropagation();
   if (visibleBubblePages().includes('lyrics')) {
-    setMode('lyrics');
+    singingManualOpen = true;
+    singingDismissedGen = -1;
+    syncBubbleSurface(current);
   } else if (visibleBubblePages().includes('desk')) {
     setMode('desk');
     selectDeskTab('media');
@@ -1680,10 +1752,26 @@ $('weather-media-pill')?.addEventListener('click', event => {
 });
 $('media-open-lyrics')?.addEventListener('click', event => {
   event.stopPropagation();
-  if (visibleBubblePages().includes('lyrics')) setMode('lyrics');
-  else showNotice(t('歌词演唱页已隐藏，可在设置中开启'));
+  if (visibleBubblePages().includes('lyrics')) {
+    singingManualOpen = true;
+    singingDismissedGen = -1;
+    syncBubbleSurface(current);
+  } else {
+    showNotice(t('歌词演唱页已隐藏，可在设置中开启'));
+  }
 });
-for (const [id, cmd] of [['media-prev', 'previous'], ['media-toggle', 'toggle'], ['media-next', 'next'], ['lyrics-prev-track', 'previous'], ['lyrics-toggle-play', 'toggle'], ['lyrics-next-track', 'next']]) {
+$('singing-back')?.addEventListener('click', event => {
+  event.stopPropagation();
+  singingManualOpen = false;
+  singingDismissedGen = Number(current?.media?.trackGeneration) || 0;
+  syncBubbleSurface(current);
+  reveal();
+});
+for (const [id, cmd] of [
+  ['media-prev', 'previous'], ['media-toggle', 'toggle'], ['media-next', 'next'],
+  ['lyrics-prev-track', 'previous'], ['lyrics-toggle-play', 'toggle'], ['lyrics-next-track', 'next'],
+  ['singing-prev', 'previous'], ['singing-toggle', 'toggle'], ['singing-next', 'next'],
+]) {
   $(id)?.addEventListener('click', async event => {
     event.stopPropagation();
     await window.maid.funAction?.({ mode: 'media', command: cmd });
@@ -1696,6 +1784,7 @@ const lyricsAnchor = {
   trackGeneration: 0,
   status: 'stopped',
   positionMs: 0,
+  anchorPerfMs: 0,
   anchorWallMs: 0,
   playbackRate: 1,
   hasTimeline: false,
@@ -1704,13 +1793,111 @@ const lyricsAnchor = {
 const lyricsManualSync = {
   trackKey: '',
   basePosMs: 0,
-  baseWallMs: 0,
+  basePerfMs: 0,
   pausedPosMs: 0,
   activePlainIdx: -1,
 };
 let lyricsRenderedKey = '';
 let lyricsActiveIdx = -99;
 let lyricsPlainListKey = '';
+
+const karaokeState = {
+  renderedKey: '',
+  activeIdx: -99,
+  plainListKey: '',
+  tokens: [], // [{ el, startMs, endMs, lastP }]
+  rafId: null,
+};
+
+const RENDERER_CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/;
+const RENDERER_PUNCT_RE = /[，,。！？!?;；、…·~—\-]/;
+
+function splitRendererKaraokeUnits(text) {
+  const str = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!str) return [];
+  const out = [];
+  let i = 0;
+  while (i < str.length) {
+    const ch = str[i];
+    if (RENDERER_CJK_RE.test(ch)) {
+      let unit = ch;
+      i++;
+      while (i < str.length && (/[，,。！？!?;；、…·~》」』”’)\]]/.test(str[i]) || str[i] === ' ')) {
+        unit += str[i];
+        i++;
+      }
+      out.push(unit);
+    } else if (/\s/.test(ch)) {
+      if (out.length) out[out.length - 1] += ' ';
+      i++;
+    } else {
+      let word = '';
+      while (i < str.length && !/\s/.test(str[i]) && !RENDERER_CJK_RE.test(str[i])) {
+        word += str[i];
+        i++;
+      }
+      if (i < str.length && str[i] === ' ') {
+        word += ' ';
+        i++;
+      }
+      if (word.length > 14) {
+        for (let k = 0; k < word.length; k += 7) out.push(word.slice(k, k + 7));
+      } else if (word) {
+        out.push(word);
+      }
+    }
+  }
+  return out;
+}
+
+function buildRendererKaraokeTokens(text, startMs, endMs) {
+  const units = splitRendererKaraokeUnits(text);
+  if (!units.length) return [];
+  const start = Math.max(0, Number(startMs) || 0);
+  const totalDur = Math.max(450, (Number(endMs) || (start + 3200)) - start);
+  const weights = units.map(u => {
+    const trimmed = u.trim();
+    if (!trimmed) return 0.3;
+    let w = RENDERER_CJK_RE.test(trimmed[0]) ? 1.15 : Math.max(0.75, Math.min(3.4, trimmed.length * 0.42));
+    if (RENDERER_PUNCT_RE.test(trimmed)) w += 0.35;
+    return w;
+  });
+  const sum = weights.reduce((a, b) => a + b, 0) || 1;
+  let cursor = start;
+  const tokens = [];
+  for (let i = 0; i < units.length; i++) {
+    const dur = i === units.length - 1
+      ? Math.max(60, start + totalDur - cursor)
+      : Math.max(60, Math.round((weights[i] / sum) * totalDur));
+    const tEnd = i === units.length - 1 ? Math.max(cursor + 60, start + totalDur) : cursor + dur;
+    tokens.push({ text: units[i], startMs: cursor, endMs: tEnd });
+    cursor = tEnd;
+  }
+  return tokens;
+}
+
+function getKaraokeLineTokens(lyrics, row, nextRow, mainText) {
+  if (!row || !mainText) return [];
+  const usingOriginal = mainText === row.original;
+  if (usingOriginal && Array.isArray(row.tokens) && row.tokens.length) {
+    return row.tokens;
+  }
+  const startMs = Math.max(0, Number(row.timeMs) || 0);
+  let endMs = Number(row.endMs);
+  if (!Number.isFinite(endMs) || endMs <= startMs) {
+    const nextStart = nextRow && Number(nextRow.timeMs) > startMs ? Number(nextRow.timeMs) - 90 : startMs + 3600;
+    endMs = Math.max(startMs + 900, Math.min(nextStart, startMs + 6500));
+  }
+  return buildRendererKaraokeTokens(mainText, startMs, endMs);
+}
+
+function visualTextWeight(text) {
+  let w = 0;
+  for (const ch of String(text || '')) {
+    w += RENDERER_CJK_RE.test(ch) ? 2 : 1;
+  }
+  return w;
+}
 
 function binarySearchLyricIndex(rows, posMs) {
   if (!Array.isArray(rows) || !rows.length || !Number.isFinite(posMs) || posMs < 0) return -1;
@@ -1759,50 +1946,69 @@ function getLyricLineDisplay(lyrics, row) {
 function syncLyricsAnchor(value) {
   const media = value?.media || {};
   const trackKey = media.active && media.title ? `${media.title}||${media.artist || ''}` : '';
-  const trackChanged = trackKey !== lyricsAnchor.trackKey || (Number(media.trackGeneration) || 0) !== lyricsAnchor.trackGeneration;
+  const gen = Number(media.trackGeneration) || 0;
+  const trackChanged = trackKey !== lyricsAnchor.trackKey || gen !== lyricsAnchor.trackGeneration;
   if (trackChanged) {
     lyricsManualSync.trackKey = trackKey;
     lyricsManualSync.basePosMs = 0;
-    lyricsManualSync.baseWallMs = 0;
+    lyricsManualSync.basePerfMs = 0;
     lyricsManualSync.pausedPosMs = 0;
     lyricsManualSync.activePlainIdx = -1;
-  } else if (lyricsManualSync.baseWallMs > 0) {
+    if (gen !== singingLastTrackGen) {
+      singingLastTrackGen = gen;
+      if (singingDismissedGen !== gen) singingDismissedGen = -1;
+    }
+    if (!media.active) singingManualOpen = false;
+  } else if (lyricsManualSync.basePerfMs > 0) {
     const wasPlaying = lyricsAnchor.status === 'playing';
     const nowPlaying = media.status === 'playing';
     if (wasPlaying && !nowPlaying) {
-      lyricsManualSync.pausedPosMs = lyricsManualSync.basePosMs + Math.max(0, Date.now() - lyricsManualSync.baseWallMs);
+      lyricsManualSync.pausedPosMs = lyricsManualSync.basePosMs + Math.max(0, performance.now() - lyricsManualSync.basePerfMs);
     } else if (!wasPlaying && nowPlaying) {
       lyricsManualSync.basePosMs = lyricsManualSync.pausedPosMs;
-      lyricsManualSync.baseWallMs = Date.now();
+      lyricsManualSync.basePerfMs = performance.now();
     }
   }
 
-  const now = Date.now();
+  const nowWall = Date.now();
+  const nowPerf = performance.now();
   const hasTimeline = media.hasTimeline === true;
   const lastUpdated = Number(media.lastUpdatedUtcMs) || 0;
-  const wallAnchor = lastUpdated > 0 && Math.abs(now - lastUpdated) < 60 * 60 * 1000 ? lastUpdated : now;
-  lyricsAnchor.trackKey = trackKey;
-  lyricsAnchor.trackGeneration = Number(media.trackGeneration) || 0;
-  lyricsAnchor.status = media.status || 'stopped';
-  lyricsAnchor.positionMs = Math.max(0, Number(media.positionMs) || 0);
-  lyricsAnchor.anchorWallMs = wallAnchor;
-  lyricsAnchor.playbackRate = Number(media.playbackRate) > 0 ? Number(media.playbackRate) : 1;
-  lyricsAnchor.hasTimeline = hasTimeline;
-  lyricsAnchor.durationMs = Math.max(0, Number(media.durationMs) || 0);
+  const wallAnchor = lastUpdated > 0 && Math.abs(nowWall - lastUpdated) < 60 * 60 * 1000 ? lastUpdated : nowWall;
+  const ageMs = Math.max(0, nowWall - wallAnchor);
+  const newPos = Math.max(0, Number(media.positionMs) || 0);
+  const newRate = Number(media.playbackRate) > 0 ? Number(media.playbackRate) : 1;
+  const sameSample = !trackChanged
+    && lyricsAnchor.status === (media.status || 'stopped')
+    && lyricsAnchor.hasTimeline === hasTimeline
+    && lyricsAnchor.positionMs === newPos
+    && lyricsAnchor.anchorWallMs === wallAnchor;
+
+  if (!sameSample) {
+    lyricsAnchor.trackKey = trackKey;
+    lyricsAnchor.trackGeneration = gen;
+    lyricsAnchor.status = media.status || 'stopped';
+    lyricsAnchor.positionMs = newPos;
+    lyricsAnchor.anchorWallMs = wallAnchor;
+    lyricsAnchor.anchorPerfMs = nowPerf - ageMs;
+    lyricsAnchor.playbackRate = newRate;
+    lyricsAnchor.hasTimeline = hasTimeline;
+    lyricsAnchor.durationMs = Math.max(0, Number(media.durationMs) || 0);
+  }
 }
 
-function projectLyricsPositionMs(now = Date.now()) {
+function projectLyricsPositionMs(nowPerf = performance.now()) {
   if (lyricsAnchor.hasTimeline) {
     let pos = lyricsAnchor.positionMs;
-    if (lyricsAnchor.status === 'playing' && lyricsAnchor.anchorWallMs > 0) {
-      pos += Math.max(0, now - lyricsAnchor.anchorWallMs) * lyricsAnchor.playbackRate;
+    if (lyricsAnchor.status === 'playing' && lyricsAnchor.anchorPerfMs > 0) {
+      pos += Math.max(0, nowPerf - lyricsAnchor.anchorPerfMs) * lyricsAnchor.playbackRate;
     }
     if (lyricsAnchor.durationMs > 0) pos = Math.min(lyricsAnchor.durationMs, pos);
     return Math.max(0, pos);
   }
-  if (lyricsManualSync.trackKey === lyricsAnchor.trackKey && lyricsManualSync.baseWallMs > 0) {
+  if (lyricsManualSync.trackKey === lyricsAnchor.trackKey && lyricsManualSync.basePerfMs > 0) {
     if (lyricsAnchor.status === 'playing') {
-      return Math.max(0, lyricsManualSync.basePosMs + Math.max(0, now - lyricsManualSync.baseWallMs));
+      return Math.max(0, lyricsManualSync.basePosMs + Math.max(0, nowPerf - lyricsManualSync.basePerfMs));
     }
     return Math.max(0, lyricsManualSync.pausedPosMs);
   }
@@ -1831,9 +2037,11 @@ function renderLyricsPlainList(lyrics, rows, canManualSync) {
         lyricsManualSync.trackKey = lyricsAnchor.trackKey;
         lyricsManualSync.basePosMs = row.timeMs;
         lyricsManualSync.pausedPosMs = row.timeMs;
-        lyricsManualSync.baseWallMs = Date.now();
+        lyricsManualSync.basePerfMs = performance.now();
         lyricsActiveIdx = -99;
+        karaokeState.activeIdx = -99;
         updateSingingLyricsFrame(current, true);
+        updateSingingStage(current, true);
       } else {
         lyricsManualSync.activePlainIdx = i;
         lyricsPlainListKey = '';
@@ -1950,6 +2158,201 @@ function updateSingingLyricsFrame(value = current, force = false) {
   }
 }
 
+function renderSingingPlainList(lyrics, rows, canManualSync) {
+  const listEl = $('singing-plain-list');
+  if (!listEl) return;
+  const trKey = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
+  const listKey = `${lyrics.trackKey}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${lyricsManualSync.activePlainIdx}`;
+  if (listKey === karaokeState.plainListKey) return;
+  karaokeState.plainListKey = listKey;
+  listEl.replaceChildren();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const disp = getLyricLineDisplay(lyrics, row);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'singing-plain-row' + (lyricsManualSync.activePlainIdx === i ? ' is-active' : '');
+    btn.textContent = disp.sub ? `${disp.main} · ${disp.sub}` : disp.main;
+    btn.title = canManualSync ? t('点击从这句开始同步演唱') : disp.main;
+    btn.addEventListener('click', event => {
+      event.stopPropagation();
+      if (canManualSync && row.timeMs >= 0) {
+        lyricsManualSync.trackKey = lyricsAnchor.trackKey;
+        lyricsManualSync.basePosMs = row.timeMs;
+        lyricsManualSync.pausedPosMs = row.timeMs;
+        lyricsManualSync.basePerfMs = performance.now();
+        lyricsActiveIdx = -99;
+        karaokeState.activeIdx = -99;
+        updateSingingLyricsFrame(current, true);
+        updateSingingStage(current, true);
+      } else {
+        lyricsManualSync.activePlainIdx = i;
+        karaokeState.plainListKey = '';
+        renderSingingPlainList(lyrics, rows, canManualSync);
+      }
+      reveal();
+    });
+    listEl.append(btn);
+  }
+}
+
+function paintKaraokeTokens(posMs) {
+  for (const tok of karaokeState.tokens) {
+    let p = 0;
+    if (posMs >= tok.endMs) p = 1;
+    else if (posMs > tok.startMs) {
+      p = (posMs - tok.startMs) / Math.max(40, tok.endMs - tok.startMs);
+    }
+    const q = p <= 0 ? 0 : p >= 1 ? 1 : Math.round(p * 1000) / 1000;
+    if (q === tok.lastP) continue;
+    tok.lastP = q;
+    if (q <= 0) {
+      tok.el.classList.add('is-future');
+      tok.el.classList.remove('is-done');
+      tok.el.style.setProperty('--k-p', '0');
+    } else if (q >= 1) {
+      tok.el.classList.remove('is-future');
+      tok.el.classList.add('is-done');
+      tok.el.style.setProperty('--k-p', '1');
+    } else {
+      tok.el.classList.remove('is-future', 'is-done');
+      tok.el.style.setProperty('--k-p', String(q));
+    }
+  }
+}
+
+function buildKaraokeDom(mainEl, tokens) {
+  karaokeState.tokens = [];
+  mainEl.replaceChildren();
+  const frag = document.createDocumentFragment();
+  for (const tObj of tokens) {
+    const span = document.createElement('span');
+    span.className = 'k-tok is-future';
+    span.style.setProperty('--k-p', '0');
+    const base = document.createElement('span');
+    base.className = 'k-base';
+    base.textContent = tObj.text;
+    const fill = document.createElement('span');
+    fill.className = 'k-fill';
+    fill.setAttribute('aria-hidden', 'true');
+    fill.textContent = tObj.text;
+    span.append(base, fill);
+    frag.append(span);
+    karaokeState.tokens.push({
+      el: span,
+      startMs: tObj.startMs,
+      endMs: tObj.endMs,
+      lastP: -1,
+    });
+  }
+  mainEl.append(frag);
+}
+
+function updateSingingStage(value = current, force = false) {
+  if (!value || !singingSurfaceActive) return;
+  const bubbleEl = $('singing-bubble');
+  const emptyEl = $('singing-empty');
+  const karaokeEl = $('singing-karaoke');
+  const mainEl = $('singing-main');
+  const subEl = $('singing-sub');
+  const plainEl = $('singing-plain-list');
+  if (!bubbleEl || !emptyEl || !karaokeEl || !mainEl || !subEl || !plainEl) return;
+
+  const media = value.media || {};
+  const lyrics = value.lyrics || {};
+  const rows = Array.isArray(lyrics.rows) ? lyrics.rows : [];
+  const playing = media.status === 'playing';
+  const dockPinned = !playing || !lyrics.synced || (lyrics.synced && projectLyricsPositionMs() < 0);
+  bubbleEl.classList.toggle('is-dock-pinned', dockPinned);
+
+  const showEmpty = msg => {
+    karaokeState.tokens = [];
+    karaokeState.activeIdx = -99;
+    emptyEl.textContent = msg;
+    emptyEl.hidden = false;
+    karaokeEl.hidden = true;
+    plainEl.hidden = true;
+  };
+
+  if (lyrics.status === 'loading') {
+    showEmpty(t('🎵 正在获取「{title}」的同步歌词…', { title: media.title || '' }));
+    return;
+  }
+  if (lyrics.status === 'not-found' || !rows.length) {
+    showEmpty(media.title ? `♪ ${media.title} ♪` : t('暂未找到这首歌的同步歌词，但星喵依然跟着节拍晃动喵～ 🎵'));
+    return;
+  }
+
+  const posMs = lyrics.synced ? projectLyricsPositionMs() : -1;
+  if (!lyrics.synced || posMs < 0) {
+    karaokeState.tokens = [];
+    karaokeState.activeIdx = -99;
+    emptyEl.hidden = true;
+    karaokeEl.hidden = true;
+    plainEl.hidden = false;
+    renderSingingPlainList(lyrics, rows, lyrics.synced === true);
+    return;
+  }
+
+  emptyEl.hidden = true;
+  plainEl.hidden = true;
+  karaokeEl.hidden = false;
+
+  const idx = binarySearchLyricIndex(rows, posMs);
+  const trSig = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
+  const renderKey = `${lyrics.trackKey}|${lyrics.language}|${lyrics.translating}|${trSig}`;
+
+  if (force || idx !== karaokeState.activeIdx || renderKey !== karaokeState.renderedKey) {
+    const lineChanged = idx !== karaokeState.activeIdx;
+    karaokeState.activeIdx = idx;
+    karaokeState.renderedKey = renderKey;
+
+    if (idx < 0) {
+      const introText = media.title || '♪ … ♪';
+      const firstDisp = getLyricLineDisplay(lyrics, rows[0]);
+      mainEl.className = 'singing-main is-short';
+      buildKaraokeDom(mainEl, [{ text: `♪ ${introText} ♪`, startMs: 0, endMs: Math.max(1000, Number(rows[0]?.timeMs) || 3000) }]);
+      subEl.textContent = firstDisp?.main || '';
+      subEl.hidden = !firstDisp?.main;
+    } else {
+      const row = rows[idx];
+      const nextRow = idx + 1 < rows.length ? rows[idx + 1] : null;
+      const disp = getLyricLineDisplay(lyrics, row);
+      const weight = visualTextWeight(disp.main);
+      mainEl.className = 'singing-main' + (weight <= 20 ? ' is-short' : weight > 34 ? ' is-long' : '');
+      const tokens = getKaraokeLineTokens(lyrics, row, nextRow, disp.main);
+      buildKaraokeDom(mainEl, tokens);
+      subEl.textContent = disp.sub || '';
+      subEl.hidden = !disp.sub;
+    }
+
+    if (lineChanged && !reducedMotionQuery?.matches) {
+      karaokeEl.classList.remove('is-entering');
+      void karaokeEl.offsetWidth;
+      karaokeEl.classList.add('is-entering');
+    }
+  }
+
+  paintKaraokeTokens(posMs);
+}
+
+function tickKaraokeFrame() {
+  karaokeState.rafId = null;
+  if (!singingSurfaceActive || document.hidden || current?.media?.status !== 'playing') return;
+  updateSingingStage(current, false);
+  karaokeState.rafId = requestAnimationFrame(tickKaraokeFrame);
+}
+
+function syncKaraokeLoop(active) {
+  const shouldRun = Boolean(active) && singingSurfaceActive && !document.hidden && current?.media?.status === 'playing';
+  if (shouldRun) {
+    if (!karaokeState.rafId) karaokeState.rafId = requestAnimationFrame(tickKaraokeFrame);
+  } else if (karaokeState.rafId) {
+    cancelAnimationFrame(karaokeState.rafId);
+    karaokeState.rafId = null;
+  }
+}
+
 function renderLyrics(value, force = false) {
   if (!value) return;
   syncLyricsAnchor(value);
@@ -1959,39 +2362,55 @@ function renderLyrics(value, force = false) {
   const active = enabled && media.active === true;
   const playing = active && media.status === 'playing';
 
+  const trackLabel = active
+    ? ([media.title, media.artist].filter(Boolean).join(' · ') || media.appName || t('播放中'))
+    : t('等待播放音乐…');
   if ($('lyrics-eq')) $('lyrics-eq').classList.toggle('is-playing', playing);
+  if ($('singing-eq')) $('singing-eq').classList.toggle('is-playing', playing);
   if ($('lyrics-track')) {
-    const label = active
-      ? ([media.title, media.artist].filter(Boolean).join(' - ') || media.appName || t('播放中'))
-      : t('等待播放音乐…');
-    $('lyrics-track').textContent = label;
-    $('lyrics-track').title = label;
+    $('lyrics-track').textContent = trackLabel;
+    $('lyrics-track').title = trackLabel;
   }
-  const langSelect = $('lyrics-lang');
+  if ($('singing-track')) {
+    $('singing-track').textContent = trackLabel;
+    $('singing-track').title = trackLabel;
+  }
   const desiredLang = value?.settings?.lyricsLang || lyrics.language || 'bilingual';
-  if (langSelect && document.activeElement !== langSelect && langSelect.value !== desiredLang) {
-    langSelect.value = desiredLang;
+  for (const selId of ['lyrics-lang', 'singing-lang']) {
+    const sel = $(selId);
+    if (sel && document.activeElement !== sel && sel.value !== desiredLang) sel.value = desiredLang;
   }
-  if ($('lyrics-toggle-play')) {
-    $('lyrics-toggle-play').textContent = playing ? '⏸' : '▶';
-    $('lyrics-toggle-play').disabled = !active || media.canToggle === false;
+  for (const id of ['lyrics-toggle-play', 'singing-toggle']) {
+    if ($(id)) {
+      $(id).textContent = playing ? '⏸' : '▶';
+      $(id).disabled = !active || media.canToggle === false;
+    }
   }
-  if ($('lyrics-prev-track')) $('lyrics-prev-track').disabled = !active || media.canPrevious === false;
-  if ($('lyrics-next-track')) $('lyrics-next-track').disabled = !active || media.canNext === false;
+  for (const id of ['lyrics-prev-track', 'singing-prev']) {
+    if ($(id)) $(id).disabled = !active || media.canPrevious === false;
+  }
+  for (const id of ['lyrics-next-track', 'singing-next']) {
+    if ($(id)) $(id).disabled = !active || media.canNext === false;
+  }
 
+  syncBubbleSurface(value);
   updateLyricsBpmBadge();
   updateSingingLyricsFrame(value, force);
+  updateSingingStage(value, force);
+  syncKaraokeLoop(playing);
 }
 
-$('lyrics-lang')?.addEventListener('click', event => event.stopPropagation());
-$('lyrics-lang')?.addEventListener('focus', () => clearTimeout(hideTimer));
-$('lyrics-lang')?.addEventListener('blur', reveal);
-$('lyrics-lang')?.addEventListener('change', async event => {
-  event.stopPropagation();
-  const language = event.target.value;
-  await window.maid.funAction?.({ mode: 'lyrics-lang', language });
-  reveal();
-});
+for (const selId of ['lyrics-lang', 'singing-lang']) {
+  $(selId)?.addEventListener('click', event => event.stopPropagation());
+  $(selId)?.addEventListener('focus', () => clearTimeout(hideTimer));
+  $(selId)?.addEventListener('blur', reveal);
+  $(selId)?.addEventListener('change', async event => {
+    event.stopPropagation();
+    const language = event.target.value;
+    await window.maid.funAction?.({ mode: 'lyrics-lang', language });
+    reveal();
+  });
+}
 $('todo-input')?.addEventListener('focus', () => clearTimeout(hideTimer));
 $('todo-input')?.addEventListener('blur', reveal);
 $('todo-form')?.addEventListener('submit', async event => {
@@ -2058,10 +2477,17 @@ document.addEventListener('visibilitychange', () => {
       cancelAnimationFrame(beatState.rafId);
       beatState.rafId = null;
     }
+    if (karaokeState.rafId) {
+      cancelAnimationFrame(karaokeState.rafId);
+      karaokeState.rafId = null;
+    }
     resetBeatStage();
-  } else if (beatState.active && !beatState.rafId) {
-    beatState.lastFrameAt = 0;
-    beatState.rafId = requestAnimationFrame(tickBeatFrame);
+  } else {
+    if (beatState.active && !beatState.rafId) {
+      beatState.lastFramePerfMs = 0;
+      beatState.rafId = requestAnimationFrame(tickBeatFrame);
+    }
+    syncKaraokeLoop(current?.media?.status === 'playing');
   }
 });
 window.maid.onFunEvent?.(event => {
@@ -2073,7 +2499,20 @@ window.maid.onFunEvent?.(event => {
     else ambientAudio?.play(event.preset || 'rain');
     renderAmbientUi();
   }
-  if (event.switchPage && visibleBubblePages().includes(event.switchPage)) setMode(event.switchPage, false);
+  if (event.switchPage && visibleBubblePages().includes(event.switchPage)) {
+    if (event.switchPage === 'lyrics') {
+      singingManualOpen = true;
+      singingDismissedGen = -1;
+      syncBubbleSurface(current);
+    } else {
+      if (singingSurfaceActive) {
+        singingManualOpen = false;
+        singingDismissedGen = Number(current?.media?.trackGeneration) || 0;
+        syncBubbleSurface(current);
+      }
+      setMode(event.switchPage, false);
+    }
+  }
   if (event.funTab) selectFunTab(event.funTab);
   if (event.deskTab) selectDeskTab(event.deskTab);
   if (event.toolsTab) selectToolsTab(event.toolsTab);

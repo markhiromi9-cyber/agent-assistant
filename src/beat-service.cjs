@@ -84,13 +84,17 @@ public static class MaidBeatEngine {
 
   static double bpm = 112.0;
   static double beatPos = 0.0;
+  static double phaseTrim = 0.0;
+  static long lastTrimBeat = -1;
   static double confidence = 0.0;
+  static double periodicity = 0.0;
   static double lastOnsetStrength = 0.0;
   static long lastOnsetMs = -10000;
   static long lastSoundMs = -10000;
   static long lastTempoMs = 0;
   static long lastEmitMs = 0;
   static double smoothEnergy = 0.0;
+  static int streamGen = 0;
 
   static void ResetFilters() {
     lp1 = lp2 = hp1 = prevIn = 0;
@@ -101,34 +105,44 @@ public static class MaidBeatEngine {
     fluxCount = 0;
     Array.Clear(fluxRing, 0, fluxRing.Length);
     confidence = 0;
+    periodicity = 0;
+    phaseTrim = 0;
+    lastTrimBeat = -1;
     smoothEnergy = 0;
+    streamGen++;
   }
 
   static void EmitJson(string mode, double energy, double onsetStrength, bool isOnset, long nowMs) {
+    double rate = Math.Max(0.8, (bpm / 60.0) + phaseTrim);
     string line = string.Format(
       CultureInfo.InvariantCulture,
-      "{{\"mode\":\"{0}\",\"bpm\":{1:F1},\"beat\":{2:F4},\"confidence\":{3:F3},\"energy\":{4:F3},\"onset\":{5:F3},\"hit\":{6},\"silent\":{7},\"ts\":{8}}}",
+      "{{\"mode\":\"{0}\",\"bpm\":{1:F1},\"rate\":{2:F4},\"beat\":{3:F4},\"gen\":{4},\"confidence\":{5:F3},\"energy\":{6:F3},\"onset\":{7:F3},\"hit\":{8},\"silent\":{9},\"ts\":{10}}}",
       mode,
       bpm,
+      rate,
       beatPos,
+      streamGen,
       confidence,
       energy,
       onsetStrength,
       isOnset ? "true" : "false",
-      (nowMs - lastSoundMs > 550) ? "true" : "false",
+      (nowMs - lastSoundMs > 600) ? "true" : "false",
       DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
     );
     Console.Out.WriteLine(line);
     Console.Out.Flush();
   }
 
-  static double EstimateTempo() {
+  static double EstimateTempo(double hopHz) {
     if (fluxCount < 220) return bpm;
-    // Autocorrelate over lag range corresponding to 68..178 BPM at 100 Hz (lag 34..88)
     int n = Math.Min(fluxCount, FLUX_HIST);
     double bestScore = -1.0;
-    int bestLag = 54;
-    double prevLag = 6000.0 / Math.Max(65.0, Math.Min(180.0, bpm));
+    double bestNorm = 0.0;
+    int minLag = Math.Max(6, (int)Math.Round(hopHz * 60.0 / 178.0));
+    int maxLag = Math.Min(n / 2, (int)Math.Round(hopHz * 60.0 / 66.0));
+    if (maxLag <= minLag) return bpm;
+    int bestLag = Math.Max(minLag, Math.Min(maxLag, (int)Math.Round(hopHz * 60.0 / Math.Max(65.0, Math.Min(180.0, bpm)))));
+    double prevLag = hopHz * 60.0 / Math.Max(65.0, Math.Min(180.0, bpm));
 
     double mean = 0;
     for (int i = 0; i < n; i++) mean += fluxRing[(fluxHead - 1 - i + FLUX_HIST) % FLUX_HIST];
@@ -139,9 +153,10 @@ public static class MaidBeatEngine {
       double d = fluxRing[(fluxHead - 1 - i + FLUX_HIST) % FLUX_HIST] - mean;
       varSum += d * d;
     }
-    if (varSum < 1e-8) return bpm;
+    double variance = varSum / Math.Max(1, n);
+    if (variance < 1e-8) { periodicity = 0; return bpm; }
 
-    for (int lag = 34; lag <= 88; lag++) {
+    for (int lag = minLag; lag <= maxLag; lag++) {
       double ac = 0;
       int lim = n - lag;
       for (int i = 0; i < lim; i++) {
@@ -150,25 +165,28 @@ public static class MaidBeatEngine {
         ac += a * b;
       }
       double norm = ac / Math.Max(1, lim);
-      // Slight continuity bias toward current tempo & natural dance range (90..145 BPM)
-      double candBpm = 6000.0 / lag;
-      double prior = 1.0 - 0.14 * Math.Abs(lag - prevLag) / 54.0;
-      if (candBpm >= 85 && candBpm <= 148) prior *= 1.08;
+      double candBpm = (hopHz * 60.0) / lag;
+      double prior = 1.0 - 0.16 * Math.Abs(lag - prevLag) / Math.Max(1.0, (double)(maxLag - minLag));
+      if (candBpm >= 84 && candBpm <= 146) prior *= 1.08;
       double score = norm * prior;
       if (score > bestScore) {
         bestScore = score;
+        bestNorm = norm;
         bestLag = lag;
       }
     }
 
-    double nextBpm = 6000.0 / bestLag;
-    // Avoid jarring octave jumps when half/double-time is close
+    periodicity = Math.Max(0.0, Math.Min(1.0, bestNorm / variance));
+    if (periodicity < 0.08) return bpm;
+    double nextBpm = (hopHz * 60.0) / bestLag;
     if (nextBpm > 152 && Math.Abs(nextBpm / 2.0 - bpm) < 16) nextBpm /= 2.0;
     else if (nextBpm < 76 && Math.Abs(nextBpm * 2.0 - bpm) < 16) nextBpm *= 2.0;
     return Math.Max(65.0, Math.Min(180.0, nextBpm));
   }
 
-  static void ProcessFluxFrame(double bassRms, double midRms, double fullRms, long nowMs, string mode) {
+  static void ProcessFluxFrame(double bassRms, double midRms, double fullRms, long nowMs, double dtSec, string mode) {
+    if (dtSec < 0.004) dtSec = 0.004;
+    if (dtSec > 0.12) dtSec = 0.12;
     double bassLog = Math.Log(1e-4 + bassRms * 12.0);
     double midLog = Math.Log(1e-4 + midRms * 10.0);
     double bassFlux = Math.Max(0.0, bassLog - prevBassLog);
@@ -177,20 +195,21 @@ public static class MaidBeatEngine {
     prevMidLog = midLog;
 
     // Weight low-end kick (45-180 Hz) heavily while keeping midrange for acoustic/vocal tracks
-    double flux = bassFlux * 0.78 + midFlux * 0.22;
+    double flux = bassFlux * 0.80 + midFlux * 0.20;
     fluxRing[fluxHead] = flux;
     fluxHead = (fluxHead + 1) % FLUX_HIST;
     if (fluxCount < FLUX_HIST) fluxCount++;
 
-    double dtSec = HOP_MS / 1000.0;
     bool audible = fullRms > 0.0045;
     if (audible) lastSoundMs = nowMs;
 
     double energy = Math.Min(1.0, fullRms * 4.5);
-    smoothEnergy = smoothEnergy * 0.72 + energy * 0.28;
+    smoothEnergy = smoothEnergy * 0.78 + energy * 0.22;
 
-    // Advance unwrapped beat counter at current tempo
-    beatPos += dtSec * (bpm / 60.0);
+    // Smooth frequency-trim PLL: strictly monotonic forward phase (zero backward jumps!)
+    double baseRate = Math.Max(1.0, bpm / 60.0);
+    phaseTrim *= Math.Exp(-dtSec / 0.80);
+    beatPos += Math.Max(0.75, baseRate + phaseTrim) * dtSec;
 
     bool isOnset = false;
     double onsetStrength = 0.0;
@@ -202,38 +221,42 @@ public static class MaidBeatEngine {
       for (int i = 0; i < w; i++) scratch[i] = Math.Abs(scratch[i] - median);
       Array.Sort(scratch, 0, w);
       double mad = Math.Max(0.015, scratch[w / 2]);
-      double thresh = median + 2.35 * mad;
+      double thresh = median + 2.45 * mad;
 
-      if (flux > thresh && (nowMs - lastOnsetMs) >= 125) {
+      if (flux > thresh && (nowMs - lastOnsetMs) >= 180) {
         isOnset = true;
         lastOnsetMs = nowMs;
         onsetStrength = Math.Min(1.0, (flux - median) / Math.Max(0.06, mad * 5.2));
         lastOnsetStrength = onsetStrength;
 
-        // Soft phase-lock: nudge beat counter toward nearest integer beat if within 0.28 beats
+        // Apply frequency trim at most once per predicted beat; NEVER subtract from beatPos!
         double nearest = Math.Round(beatPos);
         double err = nearest - beatPos;
-        if (Math.Abs(err) <= 0.28) {
-          beatPos += 0.24 * err;
+        if (Math.Abs(err) <= 0.22 && (long)nearest != lastTrimBeat) {
+          lastTrimBeat = (long)nearest;
+          double maxTrim = 0.08 * baseRate;
+          phaseTrim = Math.Max(-maxTrim, Math.Min(maxTrim, err / 0.80));
+          confidence = Math.Min(1.0, confidence + 0.14 + 0.10 * onsetStrength);
         }
-        confidence = Math.Min(1.0, confidence + 0.18 + 0.14 * onsetStrength);
       }
     }
 
-    if (nowMs - lastSoundMs > 500) {
+    if (nowMs - lastSoundMs > 550) {
       confidence = Math.Max(0.0, confidence - 0.06);
-      smoothEnergy *= 0.85;
+      smoothEnergy *= 0.86;
+      phaseTrim *= 0.8;
     } else if (audible) {
-      confidence = Math.Max(0.22, confidence - 0.003);
+      double targetConf = Math.Max(0.28, Math.Min(1.0, 0.26 + periodicity * 1.15));
+      confidence = confidence * 0.992 + targetConf * 0.008;
     }
 
-    if (nowMs - lastTempoMs >= 650 && (nowMs - lastSoundMs) < 500) {
+    if (nowMs - lastTempoMs >= 800 && (nowMs - lastSoundMs) < 550) {
       lastTempoMs = nowMs;
-      double est = EstimateTempo();
-      bpm = bpm * 0.82 + est * 0.18;
+      double est = EstimateTempo(1.0 / dtSec);
+      bpm = bpm * 0.88 + est * 0.12;
     }
 
-    if (isOnset || (nowMs - lastEmitMs) >= 65) {
+    if ((isOnset && (nowMs - lastEmitMs) >= 65) || (nowMs - lastEmitMs) >= 85) {
       lastEmitMs = nowMs;
       EmitJson(mode, smoothEnergy, isOnset ? onsetStrength : 0.0, isOnset, nowMs);
     }
@@ -247,12 +270,15 @@ public static class MaidBeatEngine {
       return;
     }
     var meter = (IMaidAudioMeterInformation)obj;
+    long prevMs = sw.ElapsedMilliseconds;
     for (int i = 0; i < 600; i++) {
       float peak = 0;
       int hr = meter.GetPeakValue(out peak);
       if (hr != 0) break;
       long nowMs = sw.ElapsedMilliseconds;
-      ProcessFluxFrame(peak, peak * 0.7, peak, nowMs, "meter");
+      double dtSec = Math.Max(0.015, Math.Min(0.10, (nowMs - prevMs) / 1000.0));
+      prevMs = nowMs;
+      ProcessFluxFrame(peak, peak * 0.7, peak, nowMs, dtSec, "meter");
       Thread.Sleep(33);
     }
   }
@@ -350,7 +376,7 @@ public static class MaidBeatEngine {
                 for (int f = 0; f < nFrames; f++) {
                   hopSamples++;
                   if (hopSamples >= hopTarget) {
-                    ProcessFluxFrame(0, 0, 0, sw.ElapsedMilliseconds, "loopback");
+                    ProcessFluxFrame(0, 0, 0, sw.ElapsedMilliseconds, (double)hopSamples / sampleRate, "loopback");
                     bassAcc = midAcc = fullAcc = 0;
                     hopSamples = 0;
                   }
@@ -376,7 +402,7 @@ public static class MaidBeatEngine {
                   hopSamples++;
                   if (hopSamples >= hopTarget) {
                     double inv = 1.0 / hopSamples;
-                    ProcessFluxFrame(Math.Sqrt(bassAcc * inv), Math.Sqrt(midAcc * inv), Math.Sqrt(fullAcc * inv), sw.ElapsedMilliseconds, "loopback");
+                    ProcessFluxFrame(Math.Sqrt(bassAcc * inv), Math.Sqrt(midAcc * inv), Math.Sqrt(fullAcc * inv), sw.ElapsedMilliseconds, (double)hopSamples / sampleRate, "loopback");
                     bassAcc = midAcc = fullAcc = 0;
                     hopSamples = 0;
                   }
@@ -402,7 +428,7 @@ public static class MaidBeatEngine {
                   hopSamples++;
                   if (hopSamples >= hopTarget) {
                     double inv = 1.0 / hopSamples;
-                    ProcessFluxFrame(Math.Sqrt(bassAcc * inv), Math.Sqrt(midAcc * inv), Math.Sqrt(fullAcc * inv), sw.ElapsedMilliseconds, "loopback");
+                    ProcessFluxFrame(Math.Sqrt(bassAcc * inv), Math.Sqrt(midAcc * inv), Math.Sqrt(fullAcc * inv), sw.ElapsedMilliseconds, (double)hopSamples / sampleRate, "loopback");
                     bassAcc = midAcc = fullAcc = 0;
                     hopSamples = 0;
                   }
@@ -441,14 +467,19 @@ function clamp(v, min, max, fallback = min) {
 function parseBeatPayload(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const bpm = clamp(Number(raw.bpm), 60, 190, 112);
+  const rawRate = Number(raw.rate);
+  const rate = Number.isFinite(rawRate) && rawRate > 0.5 && rawRate < 4.5 ? rawRate : (bpm / 60);
   const beat = Number.isFinite(Number(raw.beat)) ? Number(raw.beat) : 0;
+  const gen = Number.isFinite(Number(raw.gen)) ? Math.max(0, Math.floor(Number(raw.gen))) : 0;
   const confidence = clamp(Number(raw.confidence), 0, 1, 0);
   const energy = clamp(Number(raw.energy), 0, 1, 0);
   const onset = clamp(Number(raw.onset), 0, 1, 0);
   return {
     mode: typeof raw.mode === 'string' ? raw.mode : 'loopback',
     bpm: Math.round(bpm * 10) / 10,
+    rate: Math.round(rate * 10000) / 10000,
     beat,
+    gen,
     confidence,
     energy,
     onset,
@@ -462,7 +493,9 @@ function demoBeat() {
   return {
     mode: 'demo',
     bpm: 118,
+    rate: Math.round((118 / 60) * 10000) / 10000,
     beat: 0,
+    gen: 1,
     confidence: 0.88,
     energy: 0.62,
     onset: 0.72,

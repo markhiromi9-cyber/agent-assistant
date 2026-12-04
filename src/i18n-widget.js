@@ -38,6 +38,7 @@
     '播放中': 'Playing', '正在播放': 'Now playing', '已暂停': 'Paused',
     '上一首': 'Previous track', '播放 / 暂停': 'Play / Pause', '下一首': 'Next track',
     '同步歌词演唱': 'Synced singing lyrics', '歌词演唱': 'Lyrics',
+    '歌词演唱气泡': 'Singing lyrics bubble', '歌词控制': 'Lyrics controls', '返回普通气泡': 'Back to normal bubble',
     '双语': 'Dual', '原词': 'Orig', '中文': 'ZH', '罗马音': 'Romaji',
     '等待播放音乐…': 'Waiting for music…',
     '歌词语言版本': 'Lyrics language', '切换歌词语言版本': 'Switch lyrics language',

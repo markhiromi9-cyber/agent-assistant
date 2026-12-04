@@ -22,7 +22,7 @@ const DEFAULTS = Object.freeze({
   idleSleep: true,
   musicSync: true,
   lyricsLang: 'bilingual',
-  autoLyricsBubble: false,
+  autoLyricsBubble: true,
   clipboardHistory: true,
   typingRhythm: true,
   ocrAutoTranslate: false,

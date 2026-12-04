@@ -11,6 +11,9 @@ const { parseMediaPayload, projectMediaPositionMs, demoMedia } = require('../src
 const {
   LyricsService,
   parseLrc,
+  parseYrc,
+  buildTimedTokens,
+  enrichRowTimings,
   parsePlainLyrics,
   alignAuxTrack,
   cleanQueryTitle,
@@ -46,6 +49,7 @@ test('beat-service: parseBeatPayload clamps values and demoBeat is valid', () =>
   const demo = demoBeat();
   assert.equal(demo.mode, 'demo');
   assert.ok(demo.bpm >= 60 && demo.bpm <= 190);
+  assert.ok(demo.rate > 1 && demo.rate < 3.5);
   assert.equal(demo.silent, false);
 
   const svc = new BeatDetectorService({ platform: 'darwin' });
@@ -219,12 +223,37 @@ test('lyrics-service: resolves NetEase native bilingual + romaji and translates 
   assert.ok(demo.translations.romaji[0]);
 });
 
+test('lyrics-service: parseYrc and buildTimedTokens produce monotonic progressive karaoke tokens', () => {
+  const yrc = parseYrc('[1200,2400](1200,600,0)星(1800,600,0)光(2400,1200,0)闪烁');
+  assert.equal(yrc.length, 1);
+  assert.equal(yrc[0].original, '星光闪烁');
+  assert.equal(yrc[0].tokens.length, 3);
+  assert.equal(yrc[0].tokens[0].startMs, 1200);
+  assert.equal(yrc[0].tokens[2].endMs, 3600);
+
+  const tokens = buildTimedTokens('星光落在耳畔，hello world', 1000, 4200);
+  assert.ok(tokens.length >= 8);
+  assert.equal(tokens[0].startMs, 1000);
+  assert.equal(tokens[tokens.length - 1].endMs, 4200);
+  for (let i = 1; i < tokens.length; i++) {
+    assert.ok(tokens[i].startMs >= tokens[i - 1].startMs, 'tokens must be monotonic');
+  }
+
+  const enriched = enrichRowTimings([
+    { id: 0, timeMs: 1000, original: '第一句歌词' },
+    { id: 1, timeMs: 30000, original: '间奏后的第二句' },
+  ], 40000);
+  assert.ok(enriched[0].endMs < 10000, 'short line should not stretch across 29s instrumental gap');
+  assert.ok(enriched[0].tokens.length >= 5);
+});
+
 test('character-library & settings: both built-in avatars expose musicUrl and settings include lyrics options', () => {
   assert.ok(MODES.includes('lyrics'));
-  const s = sanitize({ lyricsLang: 'ja', autoLyricsBubble: true, mode: 'lyrics' });
+  assert.equal(sanitize({}).autoLyricsBubble, true);
+  const s = sanitize({ lyricsLang: 'ja', autoLyricsBubble: false, mode: 'lyrics' });
   assert.equal(s.mode, 'lyrics');
   assert.equal(s.lyricsLang, 'ja');
-  assert.equal(s.autoLyricsBubble, true);
+  assert.equal(s.autoLyricsBubble, false);
   assert.equal(sanitize({ lyricsLang: 'invalid' }).lyricsLang, 'bilingual');
 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-maid-music-lib-'));

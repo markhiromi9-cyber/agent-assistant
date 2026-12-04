@@ -222,20 +222,166 @@ function findActiveLineIndex(rows, positionMs) {
   return ans;
 }
 
+const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/;
+const PUNCT_RE = /[，,。！？!?;；、…·~—\-]/;
+
+function splitKaraokeUnits(text) {
+  const str = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!str) return [];
+  const raw = [];
+  let i = 0;
+  while (i < str.length) {
+    const ch = str[i];
+    if (CJK_CHAR_RE.test(ch)) {
+      let unit = ch;
+      i++;
+      // Attach trailing closing punctuation or spaces to the preceding CJK grapheme
+      while (i < str.length && (/[，,。！？!?;；、…·~》」』”’)\]]/.test(str[i]) || str[i] === ' ')) {
+        unit += str[i];
+        i++;
+      }
+      raw.push(unit);
+    } else if (/\s/.test(ch)) {
+      if (raw.length) raw[raw.length - 1] += ' ';
+      i++;
+    } else {
+      let word = '';
+      while (i < str.length && !/\s/.test(str[i]) && !CJK_CHAR_RE.test(str[i])) {
+        word += str[i];
+        i++;
+      }
+      if (i < str.length && str[i] === ' ') {
+        word += ' ';
+        i++;
+      }
+      // Split unusually long unbroken words so wrapped lines still sweep smoothly
+      if (word.length > 14) {
+        for (let k = 0; k < word.length; k += 7) {
+          raw.push(word.slice(k, k + 7));
+        }
+      } else if (word) {
+        raw.push(word);
+      }
+    }
+  }
+  return raw;
+}
+
+function buildTimedTokens(text, startMs, endMs) {
+  const units = splitKaraokeUnits(text);
+  if (!units.length) return [];
+  const start = Math.max(0, Number(startMs) || 0);
+  const totalDur = Math.max(450, (Number(endMs) || (start + 3200)) - start);
+  const weights = units.map(u => {
+    const trimmed = u.trim();
+    if (!trimmed) return 0.3;
+    let w = CJK_CHAR_RE.test(trimmed[0]) ? 1.15 : Math.max(0.75, Math.min(3.4, trimmed.length * 0.42));
+    if (PUNCT_RE.test(trimmed)) w += 0.35;
+    return w;
+  });
+  const sum = weights.reduce((a, b) => a + b, 0) || 1;
+  let cursor = start;
+  const tokens = [];
+  for (let i = 0; i < units.length; i++) {
+    const dur = i === units.length - 1
+      ? Math.max(60, start + totalDur - cursor)
+      : Math.max(60, Math.round((weights[i] / sum) * totalDur));
+    const tEnd = i === units.length - 1 ? Math.max(cursor + 60, start + totalDur) : cursor + dur;
+    tokens.push({ text: units[i], startMs: cursor, endMs: tEnd });
+    cursor = tEnd;
+  }
+  return tokens;
+}
+
+function parseYrc(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  const lines = raw.split(/\r?\n/);
+  const rows = [];
+  const lineRe = /^\[(\d+),(\d+)\](.*)$/;
+  const tokRe = /\((\d+),(\d+),\d+\)([^(]*)/g;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('{')) continue;
+    const lm = lineRe.exec(trimmed);
+    if (!lm) continue;
+    const lineStart = Number(lm[1]) || 0;
+    const lineDur = Math.max(300, Number(lm[2]) || 0);
+    const body = lm[3] || '';
+    tokRe.lastIndex = 0;
+    const tokens = [];
+    let full = '';
+    let tm;
+    let prevEnd = lineStart;
+    while ((tm = tokRe.exec(body)) !== null) {
+      const tStart = Math.max(lineStart, Number(tm[1]) || prevEnd);
+      const tDur = Math.max(40, Number(tm[2]) || 80);
+      const text = tm[3] || '';
+      if (!text) continue;
+      const start = Math.max(prevEnd, tStart);
+      const end = Math.max(start + 40, tStart + tDur);
+      tokens.push({ text, startMs: start, endMs: end });
+      full += text;
+      prevEnd = end;
+    }
+    const clean = full.replace(/\s+/g, ' ').trim();
+    if (!clean || !tokens.length) continue;
+    rows.push({
+      id: rows.length,
+      timeMs: lineStart,
+      endMs: Math.max(lineStart + lineDur, prevEnd),
+      original: clean,
+      tokens,
+    });
+  }
+  return rows;
+}
+
+function enrichRowTimings(rows, durationMs = 0) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  return rows.map((row, idx) => {
+    if (row.timeMs < 0) return row;
+    if (Array.isArray(row.tokens) && row.tokens.length && Number.isFinite(row.endMs) && row.endMs > row.timeMs) {
+      return row;
+    }
+    const nextRow = rows[idx + 1];
+    const unitsCount = Math.max(1, splitKaraokeUnits(row.original).length);
+    const estDur = Math.max(1500, Math.min(7200, Math.round(unitsCount * 360 + 950)));
+    let endMs = row.timeMs + estDur;
+    if (nextRow && nextRow.timeMs > row.timeMs) {
+      const gapDur = Math.max(650, nextRow.timeMs - row.timeMs - 90);
+      endMs = row.timeMs + Math.min(gapDur, Math.max(estDur, 2200));
+    } else if (durationMs > row.timeMs + 600) {
+      endMs = Math.min(durationMs, row.timeMs + estDur);
+    }
+    return {
+      ...row,
+      endMs,
+      tokens: buildTimedTokens(row.original, row.timeMs, endMs),
+    };
+  });
+}
+
 function demoLyrics(lang = 'bilingual') {
-  const rows = [
+  const rows = enrichRowTimings([
     { id: 0, timeMs: 0, original: 'Starlight falls across the glowing screen' },
     { id: 1, timeMs: 7000, original: 'Every keystroke dancing to the midnight beat' },
-    { id: 2, timeMs: 13500, original: 'Little cat ears swaying in the pastel neon gleam' },
+    { id: 2, timeMs: 13500, original: '星光落在耳畔，跟着节拍轻轻摇摆' },
     { id: 3, timeMs: 21000, original: 'Bugs all fade away while our code feels so sweet' },
     { id: 4, timeMs: 29000, original: 'Keep on coding under starlight dreams' },
-  ];
+  ], 196_000);
   const zhMap = {
     0: '星光洒落在微微发亮的屏幕上',
     1: '每一次敲击都踩着午夜的节拍起舞',
-    2: '粉紫霓虹里小小的猫耳跟着旋律摇摆',
+    2: 'Starlight softly sways to the rhythm by your ear',
     3: '所有 Bug 悄悄退散，代码也变得甜甜的',
     4: '在星光梦境里继续闪闪发光地写代码吧',
+  };
+  const enMap = {
+    0: 'Starlight falls across the glowing screen',
+    1: 'Every keystroke dancing to the midnight beat',
+    2: 'Starlight softly sways to the rhythm by your ear',
+    3: 'Bugs all fade away while our code feels so sweet',
+    4: 'Keep on coding under starlight dreams',
   };
   const jaMap = {
     0: '星明かりが光る画面に降り注ぐ',
@@ -273,6 +419,7 @@ function demoLyrics(lang = 'bilingual') {
     rows,
     translations: {
       'zh-CN': zhMap,
+      en: enMap,
       ja: jaMap,
       ko: koMap,
       romaji: romajiMap,
@@ -361,11 +508,12 @@ class LyricsService {
     }
     if (!best?.id) return null;
 
-    const lyricUrl = `https://music.163.com/api/song/lyric?id=${encodeURIComponent(best.id)}&lv=1&tv=1&rv=1`;
+    const lyricUrl = `https://music.163.com/api/song/lyric?id=${encodeURIComponent(best.id)}&lv=1&tv=1&rv=1&yv=1`;
     const data = await fetchJson(this._fetch(), lyricUrl, 5000, { Referer: 'https://music.163.com/' });
+    const yrcRows = parseYrc(data?.yrc?.lyric || '');
     const lrcRaw = data?.lrc?.lyric || '';
-    const rows = parseLrc(lrcRaw);
-    if (!rows.length) {
+    const parsedRows = yrcRows.length ? yrcRows : parseLrc(lrcRaw);
+    if (!parsedRows.length) {
       const plain = parsePlainLyrics(lrcRaw);
       if (!plain.length) return null;
       return {
@@ -376,10 +524,11 @@ class LyricsService {
         romaji: {},
       };
     }
+    const rows = enrichRowTimings(parsedRows, Number(best.dt) || durationMs);
     const zhRows = parseLrc(data?.tlyric?.lyric || '');
     const romaRows = parseLrc(data?.romalrc?.lyric || '');
     return {
-      provider: 'netease',
+      provider: yrcRows.length ? 'netease-yrc' : 'netease',
       synced: true,
       rows,
       nativeZh: alignAuxTrack(rows, zhRows),
@@ -399,7 +548,7 @@ class LyricsService {
       if (durationMs > 10_000) params.set('duration', String(Math.round(durationMs / 1000)));
       const exact = await fetchJson(this._fetch(), `https://lrclib.net/api/get?${params.toString()}`, 5000);
       if (exact?.syncedLyrics) {
-        const rows = parseLrc(exact.syncedLyrics);
+        const rows = enrichRowTimings(parseLrc(exact.syncedLyrics), durationMs);
         if (rows.length) return { provider: 'lrclib', synced: true, rows, nativeZh: {}, romaji: {} };
       }
       if (exact?.plainLyrics) {
@@ -426,7 +575,7 @@ class LyricsService {
     }
     if (!best) return null;
     if (best.syncedLyrics) {
-      const rows = parseLrc(best.syncedLyrics);
+      const rows = enrichRowTimings(parseLrc(best.syncedLyrics), durationMs);
       if (rows.length) return { provider: 'lrclib', synced: true, rows, nativeZh: {}, romaji: {} };
     }
     if (best.plainLyrics) {
@@ -630,6 +779,9 @@ module.exports = {
   LyricsService,
   LYRICS_LANGUAGES,
   parseLrc,
+  parseYrc,
+  buildTimedTokens,
+  enrichRowTimings,
   parsePlainLyrics,
   alignAuxTrack,
   cleanQueryTitle,
