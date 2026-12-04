@@ -23,6 +23,8 @@ const DEFAULTS = Object.freeze({
   musicSync: true,
   lyricsLang: 'bilingual',
   autoLyricsBubble: true,
+  lyricsStageSize: 'large',
+  lyricsStageOffset: null,
   clipboardHistory: true,
   typingRhythm: true,
   ocrAutoTranslate: false,
@@ -79,6 +81,13 @@ function sanitize(input = {}) {
     if (typeof input[key] === 'boolean') s[key] = input[key];
   }
   if (['bilingual', 'original', 'zh-CN', 'en', 'ja', 'ko', 'romaji'].includes(input.lyricsLang)) s.lyricsLang = input.lyricsLang;
+  if (['large', 'medium'].includes(input.lyricsStageSize)) s.lyricsStageSize = input.lyricsStageSize;
+  if (input.lyricsStageOffset && Number.isFinite(input.lyricsStageOffset.x) && Number.isFinite(input.lyricsStageOffset.y)) {
+    s.lyricsStageOffset = {
+      x: Math.round(clamp(input.lyricsStageOffset.x, -1600, 1600, 0)),
+      y: Math.round(clamp(input.lyricsStageOffset.y, -1200, 1200, 0)),
+    };
+  }
   if (typeof input.codexHome === 'string') {
     const cleanedHome = input.codexHome.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 260);
     s.codexHome = cleanedHome;

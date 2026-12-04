@@ -340,11 +340,11 @@ header b{font-weight:650}
 .k-tok{position:relative;display:inline-block;white-space:pre}
 .k-base{display:inline-block;color:var(--sing-unsung);text-shadow:0 2px 4px rgba(10,8,24,.45)}
 .k-fill{
-  position:absolute;left:0;top:0;display:inline-block;pointer-events:none;
+  position:absolute;left:-22px;top:-24px;padding:24px 22px;display:inline-block;pointer-events:none;
   color:var(--sing-sung);
   text-shadow:var(--sing-glow);
-  -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(var(--k-p,0) * 100% - 12%),transparent calc(var(--k-p,0) * 100% + 16%));
-  mask-image:linear-gradient(90deg,#000 0%,#000 calc(var(--k-p,0) * 100% - 12%),transparent calc(var(--k-p,0) * 100% + 16%));
+  -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(22px + var(--k-p,0) * (100% - 44px) - 4px),transparent calc(22px + var(--k-p,0) * (100% - 44px) + 6px));
+  mask-image:linear-gradient(90deg,#000 0%,#000 calc(22px + var(--k-p,0) * (100% - 44px) - 4px),transparent calc(22px + var(--k-p,0) * (100% - 44px) + 6px));
 }
 .k-tok.is-done .k-fill{-webkit-mask-image:none;mask-image:none;opacity:1}
 .k-tok.is-future .k-fill{-webkit-mask-image:none;mask-image:none;opacity:0}

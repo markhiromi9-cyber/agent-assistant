@@ -16,6 +16,8 @@ const {
   enrichRowTimings,
   parsePlainLyrics,
   alignAuxTrack,
+  parseMediaTrack,
+  foldHan,
   cleanQueryTitle,
   cleanQueryArtist,
   scoreCandidate,
@@ -247,14 +249,84 @@ test('lyrics-service: parseYrc and buildTimedTokens produce monotonic progressiv
   assert.ok(enriched[0].tokens.length >= 5);
 });
 
+test('lyrics-service: Chinese YouTube lyrics channel parsing, Trad/Simp folding, wrong-singer rejection, and KuGou federation', async () => {
+  assert.equal(foldHan('翻轉星空'), '翻转星空');
+  assert.equal(foldHan('陳奕迅'), '陈奕迅');
+
+  const ytZh = parseMediaTrack(
+    '林小珂, BayBoy - 翻轉星空『我經歷過一段星海接觸踏入一段 多平淡多短暫停多感嘆不完』【Lyrics Video】',
+    'Boba Beats'
+  );
+  assert.equal(ytZh.primary.title, '翻轉星空');
+  assert.deepEqual(ytZh.primary.artists, ['林小珂', 'BayBoy']);
+  assert.equal(ytZh.primary.artistSource, 'title-parsed');
+
+  const book = parseMediaTrack('周杰伦《晴天》官方高清MV', '杰威尔音乐');
+  assert.equal(book.primary.title, '晴天');
+  assert.deepEqual(book.primary.artists, ['周杰伦']);
+
+  // Wrong singer with exact folded title MUST be rejected, while real KuGou match wins!
+  const wrongScore = scoreCandidate(ytZh.primary, '', 238341, '翻转星空', '姚晚晴', 219800);
+  const rightScore = scoreCandidate(ytZh.primary, '', 238341, '翻转星空', '林小珂、BayBoy', 238000);
+  assert.ok(wrongScore < 35, `Wrong singer should be rejected (<35), got ${wrongScore}`);
+  assert.ok(rightScore > 100, `Exact KuGou match should score >100, got ${rightScore}`);
+
+  // Replay live SMTC event with wrong NetEase candidate vs real KuGou candidate; ensure zero searches contain snippet or uploader!
+  const searchedUrls = [];
+  const lrcB64 = Buffer.from('[00:08.50]翻转星空下的约定\n[00:14.20]星光落在耳畔', 'utf8').toString('base64');
+  const svc = new LyricsService({
+    fetchImpl: async url => {
+      searchedUrls.push(decodeURIComponent(url));
+      if (url.includes('music.163.com/api/cloudsearch')) {
+        return {
+          ok: true,
+          async json() {
+            return { result: { songs: [{ id: 3424656063, name: '翻转星空', ar: [{ name: '姚晚晴' }], dt: 219800 }] } };
+          },
+        };
+      }
+      if (url.includes('mobileservice.kugou.com')) {
+        return {
+          ok: true,
+          async json() {
+            return { data: { info: [{ songname: '翻转星空', singername: '林小珂、BayBoy', duration: 238, hash: '22c05c89' }] } };
+          },
+        };
+      }
+      if (url.includes('krcs.kugou.com/search')) {
+        return { ok: true, async json() { return { candidates: [{ id: '94154699', accesskey: 'TESTKEY' }] }; } };
+      }
+      if (url.includes('krcs.kugou.com/download')) {
+        return { ok: true, async json() { return { fmt: 'lrc', content: lrcB64 }; } };
+      }
+      return { ok: false, status: 404, async json() { return {}; } };
+    },
+  });
+
+  const snap = await svc.syncForMedia({
+    active: true,
+    title: '林小珂, BayBoy - 翻轉星空『我經歷過一段星海接觸踏入一段 多平淡多短暫停多感嘆不完』【Lyrics Video】',
+    artist: 'Boba Beats',
+    durationMs: 238341,
+  }, 'original');
+  assert.equal(snap.status, 'ready');
+  assert.equal(snap.provider, 'kugou');
+  assert.equal(snap.synced, true);
+  assert.equal(snap.rows[0].original, '翻转星空下的约定');
+  assert.ok(searchedUrls.every(u => !u.includes('Boba Beats') && !u.includes('我經歷過')), `Polluted search query detected: ${JSON.stringify(searchedUrls)}`);
+});
+
 test('character-library & settings: both built-in avatars expose musicUrl and settings include lyrics options', () => {
   assert.ok(MODES.includes('lyrics'));
   assert.equal(sanitize({}).autoLyricsBubble, true);
-  const s = sanitize({ lyricsLang: 'ja', autoLyricsBubble: false, mode: 'lyrics' });
+  assert.equal(sanitize({}).lyricsStageSize, 'large');
+  const s = sanitize({ lyricsLang: 'ja', autoLyricsBubble: false, lyricsStageSize: 'medium', lyricsStageOffset: { x: 40, y: -20 }, mode: 'lyrics' });
   assert.equal(s.mode, 'lyrics');
   assert.equal(s.lyricsLang, 'ja');
   assert.equal(s.autoLyricsBubble, false);
-  assert.equal(sanitize({ lyricsLang: 'invalid' }).lyricsLang, 'bilingual');
+  assert.equal(s.lyricsStageSize, 'medium');
+  assert.deepEqual(s.lyricsStageOffset, { x: 40, y: -20 });
+  assert.equal(sanitize({ lyricsLang: 'invalid', lyricsStageSize: 'huge' }).lyricsStageSize, 'large');
 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-maid-music-lib-'));
   const lib = new CharacterLibrary({

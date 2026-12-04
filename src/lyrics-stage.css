@@ -1,0 +1,155 @@
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;user-select:none;font-family:"Microsoft YaHei UI","Segoe UI",sans-serif}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+[hidden]{display:none!important}
+.stage-root{
+  width:100%;height:100%;position:relative;
+  --theme-outline:#6a61ad;--theme-accent:#5c4fa3;--theme-progress-start:#d49ef0;--theme-progress-end:#6f64bf;
+  --stage-bg-1:color-mix(in srgb,var(--theme-outline) 66%,#141126);
+  --stage-bg-2:color-mix(in srgb,var(--theme-accent) 56%,#1f1838);
+  --stage-rim-1:color-mix(in srgb,var(--theme-progress-start) 84%,#ffffff);
+  --stage-rim-2:color-mix(in srgb,var(--theme-progress-end) 74%,#e8f1ff);
+  --stage-frame:color-mix(in srgb,var(--theme-progress-start) 44%,transparent);
+  --stage-ornament:color-mix(in srgb,var(--theme-progress-start) 72%,#fff4d6);
+  --stage-unsung:rgba(232,226,255,.44);
+  --stage-sung:#ffffff;
+  --stage-glow:0 0 12px color-mix(in srgb,var(--theme-progress-start) 90%,transparent),0 0 26px color-mix(in srgb,var(--theme-progress-end) 64%,transparent),0 2px 5px rgba(14,10,34,.82);
+  --stage-sub:rgba(244,238,255,.88);
+  --stage-track:rgba(228,222,255,.76);
+  --stage-font:"Microsoft YaHei UI","Segoe UI",sans-serif;
+  --stage-weight:900;
+  --stage-letter:.035em;
+}
+.stage-root[data-theme-character="starcat-fragile"]{
+  --stage-bg-1:rgba(42,25,78,.95);
+  --stage-bg-2:rgba(74,40,116,.95);
+  --stage-rim-1:#f9bcff;
+  --stage-rim-2:#a2deff;
+  --stage-frame:rgba(255,222,255,.42);
+  --stage-ornament:#ffe296;
+  --stage-unsung:rgba(238,220,255,.43);
+  --stage-sung:#fff9ff;
+  --stage-glow:0 0 13px rgba(255,168,242,.92),0 0 28px rgba(178,128,255,.66),0 2px 5px rgba(28,10,54,.84);
+  --stage-sub:rgba(250,236,255,.9);
+  --stage-track:rgba(236,220,255,.78);
+  --stage-font:"Microsoft YaHei UI","Segoe UI",sans-serif;
+  --stage-weight:900;
+  --stage-letter:.04em;
+}
+.stage-root[data-theme-character="silver-dragon-maid"]{
+  --stage-bg-1:rgba(19,28,58,.95);
+  --stage-bg-2:rgba(40,54,102,.95);
+  --stage-rim-1:#e0eeff;
+  --stage-rim-2:#8bb6ff;
+  --stage-frame:rgba(216,234,255,.48);
+  --stage-ornament:#d8ecff;
+  --stage-unsung:rgba(206,224,255,.42);
+  --stage-sung:#f7fcff;
+  --stage-glow:0 0 12px rgba(158,212,255,.92),0 0 26px rgba(102,152,255,.62),0 2px 5px rgba(10,16,40,.86);
+  --stage-sub:rgba(228,240,255,.9);
+  --stage-track:rgba(206,224,255,.78);
+  --stage-font:"Georgia","KaiTi","STKaiti","Cambria","Microsoft YaHei UI",serif;
+  --stage-weight:700;
+  --stage-letter:.055em;
+}
+.stage-card{
+  position:relative;width:100%;height:100%;
+  padding:16px 26px 26px;text-align:center;cursor:grab;isolation:isolate;
+}
+.stage-card:active{cursor:grabbing}
+.stage-outline{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:-1;filter:drop-shadow(0 8px 16px rgba(16,10,38,.36))}
+#stage-bg-grad stop:first-child{stop-color:var(--stage-bg-1)}
+#stage-bg-grad stop:last-child{stop-color:var(--stage-bg-2)}
+#stage-rim-grad stop:first-child{stop-color:var(--stage-rim-1)}
+#stage-rim-grad stop:last-child{stop-color:var(--stage-rim-2)}
+.stage-inner-frame{stroke:var(--stage-frame)}
+.stage-ornament,.stage-sparkle{fill:var(--stage-ornament);opacity:.88}
+
+.stage-content{position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between}
+.stage-top{display:flex;align-items:center;justify-content:center;gap:7px;max-width:540px;height:20px;flex:none;color:var(--stage-track);font-size:12px;font-weight:700;letter-spacing:.25px}
+.stage-eq{display:inline-flex;align-items:flex-end;gap:2.5px;height:13px;flex:none}
+.stage-eq i{display:block;width:2.5px;height:4px;border-radius:2px;background:var(--stage-ornament);opacity:.45}
+.stage-eq.is-playing i{opacity:1;animation:stageEq .75s ease-in-out infinite}
+.stage-eq.is-playing i:nth-child(2){animation-delay:.18s}
+.stage-eq.is-playing i:nth-child(3){animation-delay:.36s}
+@keyframes stageEq{0%,100%{height:4px}50%{height:13px}}
+.stage-track{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+
+.stage-body{flex:1;width:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 6px 4px;overflow:hidden}
+.stage-empty{font-size:19px;line-height:1.45;font-weight:750;color:var(--stage-sub);max-width:540px;text-align:center;text-shadow:0 2px 5px rgba(10,8,24,.5)}
+.stage-karaoke{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.stage-karaoke.is-entering{animation:stageLineIn .24s cubic-bezier(.22,.82,.35,1)}
+@keyframes stageLineIn{0%{opacity:.28;transform:translateY(6px)}100%{opacity:1;transform:none}}
+
+.stage-main{
+  width:100%;
+  font-family:var(--stage-font);
+  font-weight:var(--stage-weight);
+  font-size:33px;
+  line-height:1.28;
+  letter-spacing:var(--stage-letter);
+  text-align:center;
+  text-wrap:balance;
+  word-break:break-word;
+  overflow-wrap:break-word;
+}
+.stage-main.is-short{font-size:38px;line-height:1.24}
+.stage-main.is-long{font-size:27px;line-height:1.26}
+.stage-root.is-compact .stage-main{font-size:29px}
+.stage-root.is-compact .stage-main.is-short{font-size:34px}
+.stage-root.is-compact .stage-main.is-long{font-size:24px}
+
+.k-tok{position:relative;display:inline-block;white-space:pre}
+.k-base{display:inline-block;color:var(--stage-unsung);text-shadow:0 2px 5px rgba(10,8,24,.5)}
+.k-fill{
+  position:absolute;left:-26px;top:-28px;padding:28px 26px;display:inline-block;pointer-events:none;
+  color:var(--stage-sung);
+  text-shadow:var(--stage-glow);
+  -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 calc(26px + var(--k-p,0) * (100% - 52px) - 5px),transparent calc(26px + var(--k-p,0) * (100% - 52px) + 7px));
+  mask-image:linear-gradient(90deg,#000 0%,#000 calc(26px + var(--k-p,0) * (100% - 52px) - 5px),transparent calc(26px + var(--k-p,0) * (100% - 52px) + 7px));
+}
+.k-tok.is-done .k-fill{-webkit-mask-image:none;mask-image:none;opacity:1}
+.k-tok.is-future .k-fill{-webkit-mask-image:none;mask-image:none;opacity:0}
+
+.stage-sub{
+  width:100%;max-width:560px;
+  font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;
+  font-size:16.5px;line-height:1.34;font-weight:700;
+  text-wrap:balance;
+  color:var(--stage-sub);
+  text-shadow:0 1px 4px rgba(10,8,26,.62);
+  display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;
+}
+.stage-root.is-compact .stage-sub{font-size:15px}
+
+.stage-plain-list{width:100%;flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px;scrollbar-width:thin;scrollbar-color:var(--stage-rim-1) transparent;padding:2px 8px}
+.stage-plain-row{width:100%;text-align:center;padding:5px 12px;border-radius:10px;font-size:16px;line-height:1.36;font-weight:700;color:var(--stage-sub);background:rgba(255,255,255,.06);transition:background .14s,color .14s}
+.stage-plain-row:hover,.stage-plain-row.is-active{background:rgba(255,255,255,.18);color:var(--stage-sung)}
+
+.stage-dock{
+  position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  padding:3px 10px;border-radius:999px;
+  background:rgba(14,10,32,.78);border:1px solid rgba(255,255,255,.24);
+  backdrop-filter:blur(8px);
+  opacity:0;pointer-events:none;transition:opacity .18s ease;
+}
+.stage-card:hover .stage-dock,
+.stage-card:focus-within .stage-dock,
+.stage-card.is-dock-pinned .stage-dock{opacity:1;pointer-events:auto}
+.stage-ctrl{
+  min-width:26px;height:22px;padding:0 6px;border-radius:999px;
+  color:rgba(248,244,255,.94);font-size:12px;line-height:1;font-weight:750;
+  display:inline-grid;place-items:center;transition:background .14s;
+}
+.stage-ctrl:hover:not(:disabled){background:rgba(255,255,255,.22)}
+.stage-ctrl:disabled{opacity:.38;cursor:default}
+.stage-lang{
+  height:22px;padding:0 6px;border-radius:999px;border:1px solid rgba(255,255,255,.24);
+  background:rgba(255,255,255,.14);color:#fff;font:inherit;font-size:11.5px;font-weight:750;cursor:pointer;
+}
+.stage-lang option{background:#231b42;color:#fff}
+
+@media (prefers-reduced-motion:reduce){
+  .stage-karaoke.is-entering,.stage-eq.is-playing i{animation:none!important}
+}

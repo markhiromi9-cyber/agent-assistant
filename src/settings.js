@@ -588,6 +588,10 @@ function render(value) {
     $('lyricsLang').value = value.settings.lyricsLang || 'bilingual';
     $('lyricsLang').disabled = value.settings.musicSync === false;
   }
+  if ($('lyricsStageSize')) {
+    $('lyricsStageSize').value = value.settings.lyricsStageSize || 'large';
+    $('lyricsStageSize').disabled = value.settings.musicSync === false;
+  }
   if ($('wanderSpeed')) {
     $('wanderSpeed').value = value.settings.wanderSpeed || 'cozy';
     $('wanderSpeed').disabled = value.settings.autoWander !== true || value.settings.stayInAntigravityWindow === true;
@@ -795,6 +799,7 @@ for(const id of numbers.filter(id=>!['scale','opacity'].includes(id))) {
   $(id).addEventListener('change',()=>window.maid.setSettings({[id]:Number($(id).value)}));
 }
 if ($('lyricsLang')) $('lyricsLang').addEventListener('change', () => window.maid.setSettings({ lyricsLang: $('lyricsLang').value }));
+if ($('lyricsStageSize')) $('lyricsStageSize').addEventListener('change', () => window.maid.setSettings({ lyricsStageSize: $('lyricsStageSize').value }));
 if ($('wanderSpeed')) $('wanderSpeed').addEventListener('change', () => window.maid.setSettings({ wanderSpeed: $('wanderSpeed').value }));
 $('phrases').addEventListener('input',()=>{phrasesEdited=true;phrasesMessage='';$('saved').textContent='';});
 $('save-phrases').addEventListener('click',async()=>{const phrases=!phrasesEdited&&i18n?.isDefaultPhrases?.(current?.settings.phrases)?current.settings.phrases:$('phrases').value.split('\n').map(x=>x.trim()).filter(Boolean);if(!phrases.length){phrasesMessage='请至少写一句台词';$('saved').textContent=t(phrasesMessage);return;}await window.maid.setSettings({phrases});phrasesEdited=false;phrasesMessage='已保存';$('saved').textContent=t(phrasesMessage);});

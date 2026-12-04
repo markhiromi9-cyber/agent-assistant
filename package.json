@@ -1,8 +1,8 @@
 {
   "name": "agent-assistant",
   "productName": "Agent助手",
-  "version": "1.4.0",
-  "description": "Agent 助手桌面挂件 · 真实节拍顺滑左右摇摆、独立艺术字渐进歌词气泡（QQ音乐风格）、专属听歌表情、区域截图原生 OCR 取字翻译、专属扑红点动画、剪贴板管家、敲码节奏统计与 Antigravity + Codex 双端连接",
+  "version": "1.5.0",
+  "description": "Agent 助手桌面挂件 · 640×188 宽幅独立艺术字渐进歌词气泡（QQ音乐风）、酷狗+网易云+LRCLIB 多源中英日韩繁简歌词引擎、真实节拍顺滑左右摇摆、专属听歌表情、区域截图原生 OCR 取字翻译与 Antigravity + Codex 双端连接",
   "main": "src/entry.cjs",
   "private": true,
   "license": "MIT",

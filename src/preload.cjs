@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('maid', {
   setSettings: patch => ipcRenderer.invoke('settings', patch),
   previewCornerPeek: patch => ipcRenderer.invoke('preview-corner-peek', patch),
   previewAppearance: patch => ipcRenderer.invoke('preview-appearance', patch),
+  openLyricsStage: () => ipcRenderer.invoke('lyrics-stage-open'),
+  dismissLyricsStage: () => ipcRenderer.invoke('lyrics-stage-dismiss'),
   action: name => ipcRenderer.invoke('action', name),
   importCharacters: () => ipcRenderer.invoke('import-characters'),
   selectCharacter: id => ipcRenderer.invoke('select-character', id),

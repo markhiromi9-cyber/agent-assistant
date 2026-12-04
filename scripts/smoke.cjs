@@ -120,6 +120,20 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('widget-input-active', () => true);
   ipcMain.on('pointer-region', () => {});
+  let stagePayload = {
+    settings: demoState.settings,
+    media: demoMedia(),
+    lyrics: demoLyrics('bilingual'),
+    activeCharacterId: active.id,
+    characterUrl: active.url,
+    hasStageOffset: false,
+  };
+  ipcMain.handle('lyrics-stage-state', () => stagePayload);
+  ipcMain.handle('lyrics-stage-dismiss', () => ({ ok: true }));
+  ipcMain.handle('lyrics-stage-size', () => ({ ok: true }));
+  ipcMain.handle('lyrics-stage-reset-pos', () => ({ ok: true }));
+  ipcMain.on('lyrics-stage-drag', () => {});
+  ipcMain.on('lyrics-stage-pointer', () => {});
 
   const { captureOffscreenFrame } = require('./offscreen-frame.cjs');
   const errors = [];
@@ -376,6 +390,39 @@ app.whenReady().then(async () => {
   if (!snipReady) throw new Error('snip-overlay.html failed to initialize overlay UI & preload');
   snipWin.destroy();
 
+  // Verify dedicated 640x188 DIP floating artistic karaoke lyrics stage window (Starcat & Silver Dragon Maid)!
+  const stageWin = new BrowserWindow({
+    width: 640, height: 188, show: false, useContentSize: true, backgroundColor: '#1d1830',
+    webPreferences: { preload: path.join(root, 'src', 'lyrics-stage-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, offscreen: true, backgroundThrottling: false },
+  });
+  stageWin.webContents.setFrameRate(60);
+  stageWin.webContents.on('console-message', event => {
+    if (event.level === 'error' || event.level === 'warning') errors.push(`stage(${event.level}): ${event.message}`);
+  });
+  await stageWin.loadFile(path.join(root, 'src', 'lyrics-stage.html'));
+  await waitUntil(stageWin, `document.querySelectorAll('#stage-main .k-tok').length >= 6 && document.querySelectorAll('#stage-main .k-tok.is-done').length >= 1 && document.querySelectorAll('#stage-main .k-tok.is-future').length >= 1`);
+  const stageCheck = await stageWin.webContents.executeJavaScript(`({
+    themeChar: document.getElementById('stage-root').dataset.themeCharacter,
+    fontSize: parseFloat(getComputedStyle(document.getElementById('stage-main')).fontSize),
+    tokens: document.querySelectorAll('#stage-main .k-tok').length,
+    done: document.querySelectorAll('#stage-main .k-tok.is-done').length,
+    future: document.querySelectorAll('#stage-main .k-tok.is-future').length,
+    sub: document.getElementById('stage-sub').textContent,
+  })`);
+  if (stageCheck.themeChar !== 'starcat-fragile' || stageCheck.fontSize < 26 || stageCheck.tokens < 6 || stageCheck.done < 1 || stageCheck.future < 1) {
+    throw new Error('Floating 640x188 lyrics stage check failed: ' + JSON.stringify(stageCheck));
+  }
+  if (screenshotDir) {
+    await new Promise(r => setTimeout(r, 200));
+    fs.writeFileSync(path.join(screenshotDir, 'lyrics-stage.png'), (await captureOffscreenFrame(stageWin)).toPNG());
+    stagePayload = { ...stagePayload, activeCharacterId: dragon.id, characterUrl: dragon.url, media: { ...demoMedia(), positionMs: 16_300, lastUpdatedUtcMs: Date.now() } };
+    stageWin.webContents.send('lyrics-stage-state', stagePayload);
+    await waitUntil(stageWin, `document.getElementById('stage-root').dataset.themeCharacter === 'silver-dragon-maid'`);
+    await new Promise(r => setTimeout(r, 250));
+    fs.writeFileSync(path.join(screenshotDir, 'lyrics-stage-dragon.png'), (await captureOffscreenFrame(stageWin)).toPNG());
+  }
+  stageWin.destroy();
+
   // 2. Test settings window (settings.html)
   const settingsWin = new BrowserWindow({
     width: 560, height: 780, show: false, useContentSize: true, backgroundColor: '#f7f4ff',
@@ -403,6 +450,7 @@ app.whenReady().then(async () => {
     hasMusicSync: Boolean(document.getElementById('musicSync')),
     hasAutoLyricsBubble: Boolean(document.getElementById('autoLyricsBubble')),
     hasLyricsLang: Boolean(document.getElementById('lyricsLang')),
+    hasLyricsStageSize: Boolean(document.getElementById('lyricsStageSize')),
     hasClipboardHistory: Boolean(document.getElementById('clipboardHistory')),
     hasTypingRhythm: Boolean(document.getElementById('typingRhythm')),
     hasOcrAutoTranslate: Boolean(document.getElementById('ocrAutoTranslate')),
@@ -411,7 +459,7 @@ app.whenReady().then(async () => {
     hasCodexMcpBtn: Boolean(document.getElementById('codex-mcp-toggle')),
     hasQuotaCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 11 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasAutoLyricsBubble || !settingsCheck.hasLyricsLang || !settingsCheck.hasClipboardHistory || !settingsCheck.hasTypingRhythm || !settingsCheck.hasOcrAutoTranslate || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
+  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 11 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasAutoLyricsBubble || !settingsCheck.hasLyricsLang || !settingsCheck.hasLyricsStageSize || !settingsCheck.hasClipboardHistory || !settingsCheck.hasTypingRhythm || !settingsCheck.hasOcrAutoTranslate || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {
@@ -429,7 +477,7 @@ app.whenReady().then(async () => {
   if (errors.length) {
     throw new Error('Console errors detected:\n' + errors.join('\n'));
   }
-  console.log('Smoke test PASSED:', JSON.stringify({ check, settingsCheck }));
+  console.log('Smoke test PASSED:', JSON.stringify({ check, stageCheck, settingsCheck }));
   app.exit(0);
 }).catch(error => {
   console.error('Smoke test FAILED:', error);

@@ -397,6 +397,7 @@ let singingSurfaceActive = false;
 let singingManualOpen = false;
 let singingDismissedGen = -1;
 let singingLastTrackGen = -1;
+let lastExternalLyricsStage = false;
 
 function isNormalBubbleInputFocused() {
   const el = document.activeElement;
@@ -406,6 +407,7 @@ function isNormalBubbleInputFocused() {
 
 function shouldShowSingingBubble(value = current) {
   if (!value || value.settings?.showBubble === false || value.settings?.musicSync === false) return false;
+  if (value.externalLyricsStage === true) return false;
   const media = value.media || {};
   if (media.active !== true) return false;
   if (singingManualOpen) return true;
@@ -419,12 +421,15 @@ function shouldShowSingingBubble(value = current) {
 }
 
 function syncBubbleSurface(value = current) {
+  const externalStage = value?.externalLyricsStage === true;
+  const externalChanged = externalStage !== lastExternalLyricsStage;
+  lastExternalLyricsStage = externalStage;
   const next = shouldShowSingingBubble(value);
   const changed = next !== singingSurfaceActive;
   singingSurfaceActive = next;
-  $('widget')?.classList.toggle('is-singing-stage', singingSurfaceActive);
+  $('widget')?.classList.toggle('is-singing-stage', singingSurfaceActive || externalStage);
   const enabled = value?.settings?.showBubble !== false;
-  if (changed || singingSurfaceActive) {
+  if (changed || externalChanged || singingSurfaceActive) {
     setBubbleVisible(enabled);
   }
   if (changed) {
@@ -435,8 +440,10 @@ function syncBubbleSurface(value = current) {
     } else {
       syncKaraokeLoop(false);
       if (document.activeElement?.closest('#singing-bubble')) document.activeElement.blur();
-      reveal();
+      if (!externalStage) reveal();
     }
+  } else if (externalChanged && !externalStage) {
+    reveal();
   }
 }
 
@@ -451,17 +458,19 @@ function reveal() {
 }
 function setBubbleVisible(visible) {
   if (!visible) miniChat?.setExpanded(false, false);
-  const showSinging = visible && singingSurfaceActive;
-  const showNormal = visible && !singingSurfaceActive;
+  const externalStage = current?.externalLyricsStage === true;
+  const showSinging = visible && singingSurfaceActive && !externalStage;
+  const showNormal = visible && !singingSurfaceActive && !externalStage;
   const bubbleEl = $('bubble');
   const singingEl = $('singing-bubble');
+  $('widget')?.classList.toggle('is-singing-stage', showSinging || externalStage);
   if (bubbleEl) {
     bubbleEl.classList.toggle('hidden-bubble', !showNormal);
     bubbleEl.inert = !showNormal;
     bubbleEl.setAttribute('aria-hidden', String(!showNormal));
   }
   if (singingEl) {
-    singingEl.hidden = !singingSurfaceActive;
+    singingEl.hidden = !showSinging;
     singingEl.classList.toggle('hidden-bubble', !showSinging);
     singingEl.inert = !showSinging;
     singingEl.setAttribute('aria-hidden', String(!showSinging));
@@ -624,7 +633,7 @@ function cancelTalkPointer() { if (talkPointer !== null) { talkPointer = null; r
 $('talk').addEventListener('pointercancel', cancelTalkPointer);
 $('talk').addEventListener('lostpointercapture', cancelTalkPointer);
 window.addEventListener('blur', cancelTalkPointer);
-$('talk').addEventListener('click', event => { if (singingSurfaceActive) { singingManualOpen = false; singingDismissedGen = Number(current?.media?.trackGeneration) || 0; syncBubbleSurface(current); } if(!visibleBubblePages().includes('phrase')) notice('台词页已隐藏，可在设置中开启'); else if(mode === 'phrase' && !conversationVisible) nextPhrase(); else setMode('phrase'); if (event.detail === 0) bounce(); });
+$('talk').addEventListener('click', event => { if (current?.externalLyricsStage) void window.maid.dismissLyricsStage?.(); if (singingSurfaceActive) { singingManualOpen = false; singingDismissedGen = Number(current?.media?.trackGeneration) || 0; syncBubbleSurface(current); } if(!visibleBubblePages().includes('phrase')) notice('台词页已隐藏，可在设置中开启'); else if(mode === 'phrase' && !conversationVisible) nextPhrase(); else setMode('phrase'); if (event.detail === 0) bounce(); });
 $('settings').addEventListener('click', () => window.maid.action('settings'));
 $('hide').addEventListener('click', () => window.maid.action('hide'));
 document.addEventListener('contextmenu', e => { e.preventDefault(); window.maid.action('settings'); });
@@ -1742,9 +1751,13 @@ $('weather-ambient-pill')?.addEventListener('click', event => {
 $('weather-media-pill')?.addEventListener('click', event => {
   event.stopPropagation();
   if (visibleBubblePages().includes('lyrics')) {
-    singingManualOpen = true;
-    singingDismissedGen = -1;
-    syncBubbleSurface(current);
+    if (window.maid.openLyricsStage && !current?.windowContainment?.enabled) {
+      void window.maid.openLyricsStage();
+    } else {
+      singingManualOpen = true;
+      singingDismissedGen = -1;
+      syncBubbleSurface(current);
+    }
   } else if (visibleBubblePages().includes('desk')) {
     setMode('desk');
     selectDeskTab('media');
@@ -1753,9 +1766,13 @@ $('weather-media-pill')?.addEventListener('click', event => {
 $('media-open-lyrics')?.addEventListener('click', event => {
   event.stopPropagation();
   if (visibleBubblePages().includes('lyrics')) {
-    singingManualOpen = true;
-    singingDismissedGen = -1;
-    syncBubbleSurface(current);
+    if (window.maid.openLyricsStage && !current?.windowContainment?.enabled) {
+      void window.maid.openLyricsStage();
+    } else {
+      singingManualOpen = true;
+      singingDismissedGen = -1;
+      syncBubbleSurface(current);
+    }
   } else {
     showNotice(t('歌词演唱页已隐藏，可在设置中开启'));
   }

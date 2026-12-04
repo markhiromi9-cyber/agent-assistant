@@ -79,6 +79,13 @@ let chatQuitPreparing = false, chatQuitPrepared = false;
 let widgetInputSequence = 0;
 let windowMode = null;
 let widgetManuallyHidden = false;
+let lyricsStageWindow = null;
+let lyricsStageReady = false;
+let lyricsStageVisible = false;
+let lyricsStageManualOpen = false;
+let lyricsStageDismissedGen = -1;
+let lyricsStageLastGen = -1;
+let lyricsStageDrag = null;
 let lastCorner = null;
 let visualMotion = null, poseTimer = null, poseResume = null, poseEpoch = 0;
 let cornerPeekPreview = null, appearancePreview = null, appearancePreviewOrigin = null;
@@ -116,6 +123,12 @@ function setAgentActivity(status, tool = '', autoClearMs = 0) {
   broadcastWidgetState();
 }
 function sendFunEvent(payload) {
+  if (payload?.switchPage && payload.switchPage !== 'lyrics' && lyricsStageVisible) {
+    lyricsStageManualOpen = false;
+    lyricsStageDismissedGen = Number(currentMedia()?.trackGeneration) || 0;
+    syncLyricsStageWindow({ reposition: false, pushState: false });
+    if (widget && !widget.isDestroyed()) widget.webContents.send('state', state());
+  }
   if (widget && !widget.isDestroyed()) widget.webContents.send('fun-event', payload);
 }
 function currentWandering() {
@@ -185,13 +198,160 @@ function state() {
     laser: currentLaser(),
     demo: demoMode, version: app.getVersion(), characters, followSupported, followError: t(followError),
     windowContainment: windowModeState(), cornerDock: dock, visualPose: visualPoseState(dock),
+    externalLyricsStage: lyricsStageVisible,
     activeCharacterId: active.id, characterUrl: active.url, walkUrls: active.walkUrls || [], pounceUrl: active.pounceUrl || null, musicUrl: active.musicUrl || null, characterName: i18n.characterName(active),
   };
 }
+function lyricsStageDimensions(sizeKey = settings.lyricsStageSize) {
+  return sizeKey === 'medium' ? { width: 540, height: 174 } : { width: 640, height: 188 };
+}
+function lyricsStagePayload() {
+  const characters = library.list();
+  const active = characters.find(item => item.id === settings.activeCharacterId && item.available) || characters.find(item => item.id === library.defaultId);
+  return {
+    settings,
+    media: currentMedia(),
+    lyrics: currentLyrics(),
+    activeCharacterId: active.id,
+    characterUrl: active.url,
+    hasStageOffset: Boolean(settings.lyricsStageOffset && (settings.lyricsStageOffset.x || settings.lyricsStageOffset.y)),
+  };
+}
+function computeLyricsStageBounds() {
+  const size = lyricsStageDimensions();
+  if (!widget || widget.isDestroyed()) {
+    const area = screen.getPrimaryDisplay().workArea;
+    return { x: Math.round(area.x + (area.width - size.width) / 2), y: Math.round(area.y + area.height - size.height - 160), ...size };
+  }
+  const wb = widget.getBounds();
+  const sx = wb.width / 380;
+  const sy = wb.height / 480;
+  const pose = visualPoseState().offset || { x: 0, y: 0 };
+  const headX = wb.x + (settings.mirror ? 160 : 220) * sx + pose.x;
+  const headY = wb.y + 212 * sy + pose.y;
+  const area = screen.getDisplayNearestPoint({ x: Math.round(headX), y: Math.round(headY) }).workArea;
+  const ox = Number(settings.lyricsStageOffset?.x) || 0;
+  const oy = Number(settings.lyricsStageOffset?.y) || 0;
+  const minX = area.x + 8;
+  const maxX = Math.max(minX, area.x + area.width - size.width - 8);
+  const minY = area.y + 8;
+  const maxY = Math.max(minY, area.y + area.height - size.height - 8);
+  const x = Math.max(minX, Math.min(maxX, Math.round(headX - size.width / 2 + ox)));
+  const y = Math.max(minY, Math.min(maxY, Math.round(headY - 12 - size.height + oy)));
+  return { x, y, ...size };
+}
+function shouldShowExternalLyricsStage() {
+  if (quitting || !widget || widget.isDestroyed() || widgetManuallyHidden || !widget.isVisible()) return false;
+  if (windowMode?.enabled === true) return false;
+  if (settings.showBubble === false || settings.musicSync === false) return false;
+  if (Array.isArray(settings.bubbleHiddenPages) && settings.bubbleHiddenPages.includes('lyrics')) return false;
+  const media = currentMedia();
+  if (media?.active !== true) {
+    lyricsStageManualOpen = false;
+    return false;
+  }
+  const gen = Number(media.trackGeneration) || 0;
+  if (gen !== lyricsStageLastGen) {
+    lyricsStageLastGen = gen;
+    lyricsStageDismissedGen = -1;
+  }
+  if (lyricsStageManualOpen) return true;
+  if (media.status !== 'playing') return false;
+  if (settings.autoLyricsBubble === false) return false;
+  return lyricsStageDismissedGen !== gen;
+}
+function ensureLyricsStageWindow() {
+  if (lyricsStageWindow && !lyricsStageWindow.isDestroyed()) return lyricsStageWindow;
+  const bounds = computeLyricsStageBounds();
+  const win = new BrowserWindow({
+    ...bounds,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    icon: windowIcon,
+    hasShadow: false,
+    skipTaskbar: true,
+    show: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'lyrics-stage-preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  });
+  lyricsStageWindow = win;
+  lyricsStageReady = false;
+  secureWindow(win);
+  win.on('close', event => { if (!quitting) { event.preventDefault(); win.hide(); } });
+  win.once('closed', () => {
+    if (lyricsStageWindow === win) {
+      lyricsStageWindow = null;
+      lyricsStageReady = false;
+      lyricsStageVisible = false;
+      lyricsStageDrag = null;
+    }
+  });
+  win.once('ready-to-show', () => {
+    if (lyricsStageWindow !== win || win.isDestroyed()) return;
+    lyricsStageReady = true;
+    syncLyricsStageWindow({ reposition: true, pushState: true });
+  });
+  void win.loadFile(path.join(__dirname, 'lyrics-stage.html')).catch(() => {});
+  return win;
+}
+function closeLyricsStageWindow() {
+  if (lyricsStageWindow && !lyricsStageWindow.isDestroyed()) {
+    try { lyricsStageWindow.destroy(); } catch {}
+  }
+  lyricsStageWindow = null;
+  lyricsStageReady = false;
+  lyricsStageVisible = false;
+  lyricsStageDrag = null;
+}
+function syncLyricsStageWindow({ reposition = true, pushState = true } = {}) {
+  const prevVisible = lyricsStageVisible;
+  const want = shouldShowExternalLyricsStage();
+  if (!want) {
+    lyricsStageVisible = false;
+    if (lyricsStageWindow && !lyricsStageWindow.isDestroyed() && lyricsStageWindow.isVisible()) {
+      lyricsStageWindow.hide();
+    }
+    return prevVisible !== lyricsStageVisible;
+  }
+  const win = ensureLyricsStageWindow();
+  if (!win || win.isDestroyed()) return false;
+  lyricsStageVisible = true;
+  win.setOpacity(effectiveAppearanceSettings().opacity);
+  try { win.setAlwaysOnTop(settings.alwaysOnTop === true, settings.alwaysOnTop ? 'screen-saver' : 'normal'); } catch {}
+  if (settings.clickThrough) {
+    win.setIgnoreMouseEvents(true, { forward: true });
+  }
+  if (reposition && !lyricsStageDrag) {
+    const target = computeLyricsStageBounds();
+    const cur = win.getBounds();
+    const sizeChanged = cur.width !== target.width || cur.height !== target.height;
+    if (sizeChanged && win.isVisible()) win.hide();
+    if (cur.x !== target.x || cur.y !== target.y || sizeChanged) {
+      win.setBounds(target);
+    }
+  }
+  if (pushState && lyricsStageReady) {
+    win.webContents.send('lyrics-stage-state', lyricsStagePayload());
+  }
+  if (lyricsStageReady && !win.isVisible()) {
+    win.showInactive();
+  }
+  return prevVisible !== lyricsStageVisible;
+}
 function broadcast() {
-  for (const win of [widget, settingsWindow, chatWindow]) if (win && !win.isDestroyed()) win.webContents.send('state', state());
+  syncLyricsStageWindow({ reposition: true, pushState: true });
+  const payload = state();
+  for (const win of [widget, settingsWindow, chatWindow]) if (win && !win.isDestroyed()) win.webContents.send('state', payload);
 }
 function broadcastWidgetState() {
+  syncLyricsStageWindow({ reposition: true, pushState: true });
   if (widget && !widget.isDestroyed()) widget.webContents.send('state', state());
 }
 function effectivePeekSettings() {
@@ -392,6 +552,7 @@ function syncWindowMode() {
 }
 function setWidgetPosition(x, y) {
   if (!windowMode?.moveTo(x, y)) widget.setBounds({ x, y, ...dimensions() });
+  if (lyricsStageVisible) syncLyricsStageWindow({ reposition: true, pushState: false });
   if (syncMirror()) broadcast();
 }
 function applyWindowSettings() {
@@ -805,6 +966,7 @@ function setLaserMode(enabled, { silent = false } = {}) {
     const wasActive = laserEngine.active;
     laserEngine.stop('manual');
     closeLaserDotWindow();
+  closeLyricsStageWindow();
     if (wasActive && widget && !widget.isDestroyed() && !windowMode?.enabled) {
       const b = widget.getBounds();
       settings.position = { x: b.x, y: b.y };
@@ -1601,7 +1763,7 @@ function passiveConversationServices() {
 }
 
 function setupIpc() {
-  const trusted = event => event.sender === widget?.webContents || event.sender === settingsWindow?.webContents || event.sender === chatWindow?.webContents;
+  const trusted = event => event.sender === widget?.webContents || event.sender === settingsWindow?.webContents || event.sender === chatWindow?.webContents || event.sender === lyricsStageWindow?.webContents;
   const handle = (name, callback) => ipcMain.handle(name, (event, ...args) => {
     if (!trusted(event)) throw new Error(t('无效窗口'));
     const localizedError = error => {
@@ -1681,6 +1843,30 @@ function setupIpc() {
     return weatherService ? await weatherService.refresh({ force: true }) : currentWeather();
   });
   handle('fun-action', (_event, payload) => handleFunCommand(payload || {}));
+  handle('lyrics-stage-state', () => lyricsStagePayload());
+  handle('lyrics-stage-open', () => {
+    lyricsStageManualOpen = true;
+    lyricsStageDismissedGen = -1;
+    broadcastWidgetState();
+    return { ok: true, visible: lyricsStageVisible };
+  });
+  handle('lyrics-stage-dismiss', () => {
+    lyricsStageManualOpen = false;
+    lyricsStageDismissedGen = Number(currentMedia()?.trackGeneration) || 0;
+    broadcastWidgetState();
+    return { ok: true, visible: lyricsStageVisible };
+  });
+  handle('lyrics-stage-size', () => {
+    const nextSize = settings.lyricsStageSize === 'medium' ? 'large' : 'medium';
+    updateSettings({ lyricsStageSize: nextSize });
+    return { ok: true, size: settings.lyricsStageSize };
+  });
+  handle('lyrics-stage-reset-pos', () => {
+    settings.lyricsStageOffset = null;
+    save();
+    broadcastWidgetState();
+    return { ok: true };
+  });
   handle('eat-files', (_event, paths) => eatFiles(paths));
   handle('codex-mcp-toggle', (_event, input = {}) => {
     const remove = input?.remove === true;
@@ -1786,6 +1972,42 @@ function setupIpc() {
     pointerHovered = !!inside;
     if (pointerHovered) wanderEngine?.pauseFor(1200);
     if (!settings.clickThrough && !drag) widget.setIgnoreMouseEvents(!inside, { forward: true });
+  });
+  ipcMain.on('lyrics-stage-pointer', (event, inside) => {
+    if (!lyricsStageWindow || lyricsStageWindow.isDestroyed() || event.sender !== lyricsStageWindow.webContents) return;
+    if (!settings.clickThrough && !lyricsStageDrag) {
+      lyricsStageWindow.setIgnoreMouseEvents(!inside, { forward: true });
+    }
+  });
+  ipcMain.on('lyrics-stage-drag', (event, phase) => {
+    if (!lyricsStageWindow || lyricsStageWindow.isDestroyed() || event.sender !== lyricsStageWindow.webContents || settings.clickThrough) return;
+    const cursor = screen.getCursorScreenPoint();
+    if (phase === 'start') {
+      const cur = lyricsStageWindow.getBounds();
+      lyricsStageDrag = { cursor, origin: { x: cur.x, y: cur.y } };
+      lyricsStageWindow.setIgnoreMouseEvents(false);
+    } else if (phase === 'move' && lyricsStageDrag) {
+      const size = lyricsStageDimensions();
+      const rawX = Math.round(lyricsStageDrag.origin.x + cursor.x - lyricsStageDrag.cursor.x);
+      const rawY = Math.round(lyricsStageDrag.origin.y + cursor.y - lyricsStageDrag.cursor.y);
+      const area = screen.getDisplayNearestPoint(cursor).workArea;
+      const x = Math.max(area.x + 8, Math.min(area.x + area.width - size.width - 8, rawX));
+      const y = Math.max(area.y + 8, Math.min(area.y + area.height - size.height - 8, rawY));
+      lyricsStageWindow.setBounds({ x, y, ...size });
+    } else if (phase === 'end' && lyricsStageDrag) {
+      const finalBounds = lyricsStageWindow.getBounds();
+      lyricsStageDrag = null;
+      const prevOffset = settings.lyricsStageOffset;
+      settings.lyricsStageOffset = null;
+      const base = computeLyricsStageBounds();
+      const ox = finalBounds.x - base.x;
+      const oy = finalBounds.y - base.y;
+      settings.lyricsStageOffset = Math.hypot(ox, oy) > 6 ? { x: ox, y: oy } : null;
+      if (JSON.stringify(prevOffset) !== JSON.stringify(settings.lyricsStageOffset)) save();
+      if (lyricsStageReady && !lyricsStageWindow.isDestroyed()) {
+        lyricsStageWindow.webContents.send('lyrics-stage-state', lyricsStagePayload());
+      }
+    }
   });
   ipcMain.on('snip-cancel', event => {
     if (!snipWindow || snipWindow.isDestroyed() || event.sender !== snipWindow.webContents) return;
@@ -2055,6 +2277,7 @@ else {
       },
       onAutoStop: () => {
         closeLaserDotWindow();
+  closeLyricsStageWindow();
         updateTray();
         if (!quitting) {
           broadcastWidgetState();
@@ -2129,6 +2352,7 @@ app.on('before-quit', event => {
   wanderEngine?.close();
   laserEngine?.close();
   closeLaserDotWindow();
+  closeLyricsStageWindow();
   clearInterval(hydrationTimer); clearTimeout(agentActivityTimer);
   quitting = true; clearInterval(timer); clearTimeout(stateRefreshTimer); windowMode?.close(); stopStateWatch?.(); desktopMonitor?.stop(); globalShortcut.unregisterAll(); source?.close(); controlServer?.close();
   if (ownsControl) try { fs.unlinkSync(path.join(dataDir, 'control.json')); } catch {}
