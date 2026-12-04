@@ -401,6 +401,27 @@ app.whenReady().then(async () => {
   });
   await stageWin.loadFile(path.join(root, 'src', 'lyrics-stage.html'));
   await waitUntil(stageWin, `document.querySelectorAll('#stage-main .k-tok').length >= 6 && document.querySelectorAll('#stage-main .k-tok.is-done').length >= 1 && document.querySelectorAll('#stage-main .k-tok.is-future').length >= 1`);
+
+  // Verify duplicate state broadcasts (vitals/typing/media ticks) NEVER rebuild existing karaoke token DOM nodes!
+  await stageWin.webContents.executeJavaScript(`window.__stageTokRef = document.querySelector('#stage-main .k-tok'); true`);
+  for (let i = 0; i < 3; i++) {
+    stageWin.webContents.send('lyrics-stage-state', { ...stagePayload });
+    await new Promise(r => setTimeout(r, 40));
+  }
+  const sameTokNode = await stageWin.webContents.executeJavaScript(`window.__stageTokRef === document.querySelector('#stage-main .k-tok')`);
+  if (!sameTokNode) throw new Error('Floating lyrics stage rebuilt karaoke token DOM on duplicate broadcast (flicker regression!)');
+
+  // Verify pre-boot mid-song SMTC anchor (lastUpdatedUtcMs older than window boot) still advances instead of freezing!
+  const midSongPayload = {
+    ...stagePayload,
+    media: { ...demoMedia(), trackGeneration: 99, positionMs: 36, lastUpdatedUtcMs: Date.now() - 16_264 },
+  };
+  stageWin.webContents.send('lyrics-stage-state', midSongPayload);
+  const midSongOk = await waitUntil(stageWin, `Array.from(document.querySelectorAll('#stage-main .k-base')).map(n => n.textContent).join('').includes('星光落在耳畔') && document.querySelectorAll('#stage-main .k-tok.is-done').length >= 1`);
+  if (!midSongOk) throw new Error('Mid-song pre-boot SMTC anchor froze karaoke lyrics!');
+  stageWin.webContents.send('lyrics-stage-state', { ...stagePayload, media: { ...demoMedia(), trackGeneration: 100, positionMs: 16_300, lastUpdatedUtcMs: Date.now() } });
+  await waitUntil(stageWin, `document.querySelectorAll('#stage-main .k-tok.is-done').length >= 1 && document.querySelectorAll('#stage-main .k-tok.is-future').length >= 1`);
+
   const stageCheck = await stageWin.webContents.executeJavaScript(`({
     themeChar: document.getElementById('stage-root').dataset.themeCharacter,
     fontSize: parseFloat(getComputedStyle(document.getElementById('stage-main')).fontSize),
@@ -408,8 +429,10 @@ app.whenReady().then(async () => {
     done: document.querySelectorAll('#stage-main .k-tok.is-done').length,
     future: document.querySelectorAll('#stage-main .k-tok.is-future').length,
     sub: document.getElementById('stage-sub').textContent,
+    sameTokNode: ${JSON.stringify(sameTokNode)},
+    midSongOk: ${JSON.stringify(midSongOk)},
   })`);
-  if (stageCheck.themeChar !== 'starcat-fragile' || stageCheck.fontSize < 26 || stageCheck.tokens < 6 || stageCheck.done < 1 || stageCheck.future < 1) {
+  if (stageCheck.themeChar !== 'starcat-fragile' || stageCheck.fontSize < 26 || stageCheck.tokens < 6 || stageCheck.done < 1 || stageCheck.future < 1 || !stageCheck.sameTokNode || !stageCheck.midSongOk) {
     throw new Error('Floating 640x188 lyrics stage check failed: ' + JSON.stringify(stageCheck));
   }
   if (screenshotDir) {

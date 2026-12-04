@@ -14,7 +14,12 @@ const OFFSET_RE = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
 const META_TAG_RE = /^\[(id|ti|ar|al|by|re|ve|length|tool|sign|qq|total|hash|kana):/i;
 const VARIANT_RE = /\b(live|remix|cover|dj|instrumental|karaoke|acoustic|sped up|slowed|8d|nightcore)\b|现场|現場|翻唱|伴奏|纯音乐|純音樂|改编|改編/i;
 const TERMINAL_LABEL_RE = /\s*[\(\[（【][^)\]）】]*(?:official|mv|music\s*video|lyrics?\s*video|lyrics?|動態歌詞|动态歌词|歌词版|歌詞版|纯享版|純享版|完整版|高音質|高音质|無損|无损|audio|hd|4k|1080p|60fps|ver\.?|version|album|single|feat\.?|ft\.?|cc字幕|中字|中文字幕|日文字幕|雙語字幕|双语字幕)[^)\]）】]*[\)\]）】]/gi;
+const OST_PAREN_RE = /\s*[\(（][^\)）]*(?:电视剧|電視劇|电影|電影|网剧|網劇|动画|動畫|动漫|動漫|游戏|遊戲|综艺|綜藝|主题曲|主題曲|片尾曲|片头曲|片頭曲|插曲|推广曲|推廣曲|ost|soundtrack|theme\s+song)[^\)）]*[\)）]/gi;
+const NOISE_INNER_RE = /^(?:official|mv|music\s*video|lyrics?\s*video|lyrics?|動態歌詞|动态歌词|歌词版|歌詞版|纯享版|純享版|完整版|高音質|高音质|無損|无损|audio|hd|4k|1080p|60fps|ver\.?|version|album|single|cc字幕|中字|中文字幕|日文字幕|雙語字幕|双语字幕|官方.*|高清.*|完整.*|纯享.*|純享.*|动态.*|動態.*|无损.*|無損.*|歌词.*|歌詞.*|现场.*|現場.*|live.*|audio.*|lyric.*)$/i;
+const BROWSER_APP_RE = /msedge|edge|chrome|firefox|brave|arc|opera|safari|bilibili|youtube/i;
+const UPLOADER_CHANNEL_RE = /\b(beats|music|channel|records|studio|tv|official|lyrics?|radio|vevo|topic|youtube|bilibili|spotify|mv|hd|playlist|sound|ent|entertainment)\b|音乐|音樂|唱片|频道|頻道|精选|精選|官方|歌词|歌詞|字幕|网易云|網易雲|qq音乐|QQ音樂|酷狗|酷我|搬运|搬運|影视|影視|工作室|电台|電台|传媒|傳媒/i;
 const HAN_RE = /[\u3400-\u4dbf\u4e00-\u9fff]/;
+const NOT_FOUND_TTL_MS = 30_000;
 
 function defaultFetchImpl() {
   try {
@@ -144,114 +149,226 @@ function cleanQueryArtist(artist) {
     .trim();
 }
 
-function splitArtistList(raw) {
+function isWeakMetadataArtist(rawArtist, rawAppId = '') {
+  const artist = String(rawArtist || '').trim();
+  const appId = String(rawAppId || '').trim();
+  if (!artist) return true;
+  if (BROWSER_APP_RE.test(appId)) return true;
+  if (UPLOADER_CHANNEL_RE.test(artist)) return true;
+  return false;
+}
+
+function splitArtistAliases(part) {
+  const cleaned = cleanQueryArtist(part);
+  if (!cleaned) return [];
+  // Handle bilingual singer names like "薛之謙 Joker Xue", "周杰倫 Jay Chou", "鄧紫棋 G.E.M."
+  const hanThenLatin = /^([\u3400-\u4dbf\u4e00-\u9fff·]{2,10})\s+([A-Za-z][A-Za-z0-9.'\-\s]{1,28})$/.exec(cleaned);
+  if (hanThenLatin) {
+    return [hanThenLatin[1].trim(), hanThenLatin[2].trim()];
+  }
+  const latinThenHan = /^([A-Za-z][A-Za-z0-9.'\-\s]{1,28})\s+([\u3400-\u4dbf\u4e00-\u9fff·]{2,10})$/.exec(cleaned);
+  if (latinThenHan) {
+    return [latinThenHan[2].trim(), latinThenHan[1].trim()];
+  }
+  return [cleaned];
+}
+
+function splitArtistGroups(raw) {
   const cleaned = cleanQueryArtist(raw);
   if (!cleaned) return [];
   const parts = cleaned
-    .split(/\s*(?:,|，|、|\/|&|\bfeat\.?\b|\bft\.?\b|\bwith\b)\s*/i)
+    .split(/\s*(?:,|，|、|\/|&|×|\bfeat\.?\b|\bft\.?\b|\bwith\b)\s*/i)
     .map(s => s.trim())
     .filter(Boolean);
-  return [...new Set(parts)];
+  const groups = [];
+  const seen = new Set();
+  for (const part of parts) {
+    const aliases = splitArtistAliases(part);
+    const key = aliases.map(foldMatchText).join('|');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    groups.push(aliases);
+  }
+  return groups;
+}
+
+function splitArtistList(raw) {
+  return splitArtistGroups(raw).map(g => g[0]).filter(Boolean);
 }
 
 function stripTerminalNoise(s) {
   return String(s || '')
+    .replace(OST_PAREN_RE, '')
     .replace(TERMINAL_LABEL_RE, '')
     .replace(/\s*[\(\[（【][^)】\]]*$/g, '')
     .replace(/\s*-\s*(?:rit\.?\s*ver\.?|tv\s*size|short\s*ver\.?|full\s*ver\.?|youtube|bilibili|spotify|网易云音乐|網易雲音樂|qq音乐|QQ音樂).*$/i, '')
-    .replace(/\s*(?:official\s+)?(?:music\s*video|lyrics?\s*video).*$/i, '')
+    .replace(/\s*(?:hd|4k|1080p)?\s*(?:高清)?\s*(?:官方)?\s*(?:完整版|歌词版|歌詞版|动态歌词版|動態歌詞版|纯享版|純享版)?\s*(?:official\s+)?(?:music\s*video|lyrics?\s*video|mv)\s*$/i, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function parseMediaTrack(rawTitle, rawArtist = '') {
+function stripBilingualTitleTail(title) {
+  const m = /^([\u3400-\u4dbf\u4e00-\u9fff][\u3400-\u4dbf\u4e00-\u9fff0-9·\s]{0,20}?)\s+([A-Za-z][A-Za-z0-9'\s\-]{2,36})$/.exec(String(title || '').trim());
+  return m ? m[1].trim() : '';
+}
+
+function parseMediaTrack(rawTitle, rawArtist = '', rawAppId = '') {
   const originalTitle = String(rawTitle || '').trim();
   const originalArtist = String(rawArtist || '').trim();
-  const metaArtists = splitArtistList(originalArtist);
-  // Strip terminal bracket tags (【Lyrics Video】, [HD], etc.) while preserving「...」/『...』/《...》intact
-  const preCleaned = originalTitle.replace(TERMINAL_LABEL_RE, '').replace(/\s+/g, ' ').trim();
+  const appId = String(rawAppId || '').trim();
+  const metaGroups = splitArtistGroups(originalArtist);
+  const metaArtists = metaGroups.map(g => g[0]);
+  const weakMeta = isWeakMetadataArtist(originalArtist, appId);
+  const metaConfidence = !metaArtists.length ? 'none' : weakMeta ? 'weak' : 'strong';
+
+  // Strip parenthetical OST/drama credits and terminal tag brackets while keeping meaningful quotes/brackets intact
+  const creditStripped = originalTitle.replace(OST_PAREN_RE, '').replace(/\s+/g, ' ').trim();
+  const preCleaned = creditStripped.replace(TERMINAL_LABEL_RE, '').replace(/\s+/g, ' ').trim();
   const stripped = stripTerminalNoise(originalTitle);
   const hypotheses = [];
 
-  const pushHyp = (title, artists, artistSource) => {
-    const cleanT = stripTerminalNoise(title).replace(/^[\s\-–—·「『《]+|[\s\-–—·」』》]+$/g, '').trim();
+  const pushHyp = (title, artistsOrGroups, artistSource, artistConfidence = 'strong') => {
+    const cleanT = stripTerminalNoise(title).replace(/^[\s\-–—·「『《【]+|[\s\-–—·」』》】]+$/g, '').trim();
     if (!cleanT) return;
-    const cleanArtists = (Array.isArray(artists) ? artists : splitArtistList(artists)).filter(Boolean);
-    const key = `${foldMatchText(cleanT)}||${cleanArtists.map(foldMatchText).join(',')}`;
+    let groups = [];
+    if (Array.isArray(artistsOrGroups) && artistsOrGroups.length && Array.isArray(artistsOrGroups[0])) {
+      groups = artistsOrGroups.filter(g => g.length);
+    } else if (Array.isArray(artistsOrGroups)) {
+      groups = artistsOrGroups.map(a => splitArtistAliases(a)).filter(g => g.length);
+    } else if (typeof artistsOrGroups === 'string' && artistsOrGroups.trim()) {
+      groups = splitArtistGroups(artistsOrGroups);
+    }
+    const cleanArtists = groups.map(g => g[0]).filter(Boolean);
+    const effConf = cleanArtists.length ? artistConfidence : 'none';
+    const key = `${foldMatchText(cleanT)}||${cleanArtists.map(foldMatchText).join(',')}||${effConf}`;
     if (hypotheses.some(h => h._key === key)) return;
     hypotheses.push({
       _key: key,
       title: cleanT,
       foldedTitle: foldHan(cleanT),
       artists: cleanArtists,
+      artistAliases: groups,
       artistSource,
+      artistConfidence: effConf,
       rawTitle: originalTitle,
     });
   };
 
-  // 1. Spaced dash "Artist - Title" (very common on Chinese YouTube/Bilibili lyrics videos)
+  let structuredMatched = false;
+
+  // 1. Spaced dash "Artist - Title" (or "Title - Artist" as secondary fallback)
   const dashMatch = /^([^「『《]+?)\s+[-–—]\s+(.+)$/.exec(preCleaned);
   if (dashMatch) {
+    structuredMatched = true;
     const left = dashMatch[1].trim();
     const rightRaw = dashMatch[2].trim();
     let rightTitle = rightRaw;
-    // Check if right side has a real title before a lyric snippet quote『...』/「...」
+    let hadLyricSnippet = false;
     const quoteInRight = /^([^「『《]+)([「『][^」』]+[」』])/.exec(rightRaw);
     if (quoteInRight && quoteInRight[1].trim().length >= 1) {
       rightTitle = quoteInRight[1].trim();
+      hadLyricSnippet = true;
     } else {
-      const wrappedBook = /^[《「『]([^》」』]+)[》」』]/.exec(rightRaw);
-      if (wrappedBook) rightTitle = wrappedBook[1].trim();
+      const wrappedBook = /^[《「『【]([^》」』】]+)[》」』】]/.exec(rightRaw);
+      if (wrappedBook && !NOISE_INNER_RE.test(wrappedBook[1].trim())) rightTitle = wrappedBook[1].trim();
     }
-    // Strip any remaining trailing quote snippet like 『...』
     rightTitle = rightTitle.replace(/\s*[「『][^」』]*[」』]\s*$/, '').trim();
-    const leftArtists = splitArtistList(left);
-    if (rightTitle && leftArtists.length) {
-      pushHyp(rightTitle, leftArtists, 'title-parsed');
-    }
-    // If metadata artist actually matches the right side, also consider "Title - Artist"
+    const leftGroups = splitArtistGroups(left);
+    const rightGroups = splitArtistGroups(rightTitle);
+    const leftFolded = foldMatchText(left);
     const rightFolded = foldMatchText(rightTitle);
-    if (metaArtists.length && metaArtists.some(a => rightFolded.includes(foldMatchText(a)))) {
-      pushHyp(left, metaArtists, 'metadata');
+    const metaMatchesRight = !weakMeta && metaArtists.length > 0 && metaArtists.some(a => {
+      const fa = foldMatchText(a);
+      return fa && (rightFolded === fa || rightFolded.includes(fa));
+    });
+    const metaMatchesLeft = !weakMeta && metaArtists.length > 0 && metaArtists.some(a => {
+      const fa = foldMatchText(a);
+      return fa && (leftFolded === fa || leftFolded.includes(fa));
+    });
+
+    if (metaMatchesRight && !metaMatchesLeft) {
+      pushHyp(left, metaGroups, 'metadata', 'strong');
+      if (rightTitle && leftGroups.length) pushHyp(rightTitle, leftGroups, 'title-parsed', 'strong');
+    } else {
+      if (rightTitle && leftGroups.length) pushHyp(rightTitle, leftGroups, 'title-parsed', 'strong');
+      // Always keep swapped "Title - Artist" fallback when right side doesn't carry a lyric quote snippet
+      if (!hadLyricSnippet && left && rightGroups.length && !metaMatchesLeft) {
+        pushHyp(left, rightGroups, 'title-parsed-swapped', 'strong');
+      }
     }
   }
 
-  // 2. Chinese book-title format: "Artist《Title》..." or "《Title》"
+  // 2. YouTube Chinese Official MV format: "Artist【Title】HD Official MV" or Bilibili "【Artist】Title"
+  const squareLeadMatch = /^【([^】]{1,48})】\s*(.+)$/.exec(preCleaned);
+  if (squareLeadMatch && !dashMatch) {
+    const inner = squareLeadMatch[1].trim();
+    const rest = stripTerminalNoise(squareLeadMatch[2].trim());
+    if (inner && rest && !NOISE_INNER_RE.test(inner)) {
+      structuredMatched = true;
+      pushHyp(rest, splitArtistGroups(inner), 'title-parsed', 'strong');
+      pushHyp(inner, splitArtistGroups(rest), 'title-parsed-swapped', 'strong');
+    }
+  }
+  const squareTitleMatch = /^([^【】]{1,64})【([^】]{1,72})】/.exec(preCleaned);
+  if (squareTitleMatch && !dashMatch) {
+    const prefix = squareTitleMatch[1].replace(/[-–—·\s]+$/, '').trim();
+    const inner = squareTitleMatch[2].trim();
+    if (prefix && inner && !NOISE_INNER_RE.test(inner)) {
+      structuredMatched = true;
+      const prefixGroups = splitArtistGroups(prefix);
+      const hanCore = stripBilingualTitleTail(inner);
+      if (hanCore) pushHyp(hanCore, prefixGroups, 'title-parsed', 'strong');
+      pushHyp(inner, prefixGroups, 'title-parsed', 'strong');
+    }
+  }
+
+  // 3. Chinese book-title format: "Artist《Title》..." or "《Title》" (after OST parens stripped!)
   const bookMatch = /^(.*?)《([^》]{1,60})》/.exec(preCleaned);
   if (bookMatch) {
+    structuredMatched = true;
     const prefix = bookMatch[1].replace(/[-–—·\s]+$/, '').trim();
     const inner = bookMatch[2].trim();
     if (inner) {
-      pushHyp(inner, prefix ? splitArtistList(prefix) : metaArtists, prefix ? 'title-parsed' : 'metadata');
+      pushHyp(inner, prefix ? splitArtistGroups(prefix) : metaGroups, prefix ? 'title-parsed' : 'metadata', prefix ? 'strong' : metaConfidence);
     }
   }
 
-  // 3. Japanese / CJK MV format: "Artist「Title」..." (when NO dash split already extracted title before quote)
+  // 4. Japanese / CJK MV format: "Artist「Title」..." (when NO dash split already extracted title before quote)
   const jpQuoteMatch = /^(.*?)[「『]([^」』]{1,80})[」』]/.exec(preCleaned);
   if (jpQuoteMatch && !dashMatch) {
+    structuredMatched = true;
     const prefix = jpQuoteMatch[1].replace(/[-–—·\s]+$/, '').trim();
     const inner = jpQuoteMatch[2].trim();
     const looksLikeLyricSnippet = inner.length > 22 && /\s/.test(inner);
     if (inner && !looksLikeLyricSnippet) {
-      const arts = prefix ? splitArtistList(prefix) : metaArtists;
-      pushHyp(inner, arts, prefix ? 'title-parsed' : 'metadata');
+      const arts = prefix ? splitArtistGroups(prefix) : metaGroups;
+      pushHyp(inner, arts, prefix ? 'title-parsed' : 'metadata', prefix ? 'strong' : metaConfidence);
     } else if (prefix) {
-      pushHyp(prefix, metaArtists, 'metadata');
+      pushHyp(prefix, metaGroups, 'metadata', metaConfidence);
     }
   }
 
-  // 4. Ordinary "Title" + "Artist" (Spotify, NetEase, QQ Music desktop)
-  if (!hypotheses.length) {
-    pushHyp(stripped, metaArtists, 'metadata');
-  } else if (!dashMatch && !bookMatch && !jpQuoteMatch) {
-    pushHyp(stripped, metaArtists, 'metadata');
+  // 5. Ordinary "Title" + "Artist" (Spotify, NetEase, QQ Music desktop, or unformatted browser tab)
+  if (!hypotheses.length || !structuredMatched) {
+    pushHyp(stripped, metaGroups, 'metadata', metaConfidence);
+  }
+
+  // 6. Space-separated CJK fallback ("薛之谦 动物世界" in YouTube/Bilibili title without dash)
+  if (!structuredMatched && HAN_RE.test(stripped)) {
+    const spaceParts = stripped.split(/\s+/).filter(Boolean);
+    if (spaceParts.length === 2 && spaceParts[0].length <= 16 && spaceParts[1].length <= 24) {
+      pushHyp(spaceParts[1], splitArtistGroups(spaceParts[0]), 'title-space-split', 'strong');
+      pushHyp(spaceParts[0], splitArtistGroups(spaceParts[1]), 'title-space-split-swapped', 'strong');
+    }
   }
 
   const primary = hypotheses[0] || {
     title: stripped || originalTitle,
     foldedTitle: foldHan(stripped || originalTitle),
     artists: metaArtists,
+    artistAliases: metaGroups,
     artistSource: 'metadata',
+    artistConfidence: metaConfidence,
     rawTitle: originalTitle,
   };
   return {
@@ -326,26 +443,35 @@ function scoreCandidate(queryTitle, queryArtist, queryDurationMs, candTitle, can
     score += Math.round((hits / qWords.length) * 34);
   }
 
-  // Artist identity verification: penalize unrelated singer heavily so wrong artists never win!
-  const qArtists = (Array.isArray(parsed.artists) ? parsed.artists : splitArtistList(queryArtist))
-    .map(foldMatchText)
-    .filter(Boolean);
+  // Artist identity verification: respect provenance confidence (strong title/player artist vs weak browser channel)
+  const artistGroups = Array.isArray(parsed.artistAliases) && parsed.artistAliases.length
+    ? parsed.artistAliases.map(g => g.map(foldMatchText).filter(Boolean)).filter(g => g.length)
+    : (Array.isArray(parsed.artists) ? parsed.artists : splitArtistList(queryArtist))
+      .map(a => splitArtistAliases(a).map(foldMatchText).filter(Boolean))
+      .filter(g => g.length);
+  const artistConfidence = parsed.artistConfidence || (artistGroups.length ? 'strong' : 'none');
   const cArtists = splitArtistList(candArtist).map(foldMatchText).filter(Boolean);
   const cArtistAll = foldMatchText(candArtist);
+  let strongArtistMatched = false;
 
-  if (qArtists.length && cArtists.length) {
+  if (artistGroups.length && cArtists.length) {
     let matchedCount = 0;
-    for (const qa of qArtists) {
-      if (cArtists.some(ca => ca === qa || ca.includes(qa) || qa.includes(ca)) || cArtistAll.includes(qa)) {
-        matchedCount++;
-      }
+    for (const group of artistGroups) {
+      const hit = group.some(qa =>
+        cArtists.some(ca => ca === qa || ca.includes(qa) || qa.includes(ca)) || cArtistAll.includes(qa),
+      );
+      if (hit) matchedCount++;
     }
-    if (matchedCount === qArtists.length) {
+    if (artistConfidence === 'weak') {
+      if (matchedCount > 0) score += 16;
+    } else if (matchedCount === artistGroups.length) {
       score += 42;
+      strongArtistMatched = true;
     } else if (matchedCount > 0) {
       score += 28;
+      strongArtistMatched = true;
     } else {
-      // Zero overlap with known candidate singer -> reject wrong recording!
+      // Zero overlap with confident singer -> reject wrong recording!
       score -= 58;
     }
   }
@@ -360,7 +486,7 @@ function scoreCandidate(queryTitle, queryArtist, queryDurationMs, candTitle, can
     const diffSec = Math.abs(queryDurationMs - candDurationMs) / 1000;
     if (diffSec <= 4) score += 24;
     else if (diffSec <= 10) score += 10;
-    else if (diffSec > 28) score -= 24;
+    else if (diffSec > 28) score -= (strongArtistMatched && score >= 90 ? 6 : 24);
   }
 
   return score;
@@ -661,8 +787,9 @@ class LyricsService {
   }
 
   _buildSearchQueries(hyp) {
-    const primaryArtist = hyp.artists[0] || '';
-    const allArtists = hyp.artists.join(' ');
+    const useArtist = hyp.artistConfidence !== 'weak' && hyp.artists.length > 0;
+    const primaryArtist = useArtist ? (hyp.artists[0] || '') : '';
+    const allArtists = useArtist ? hyp.artists.join(' ') : '';
     const foldedTitle = hyp.foldedTitle || foldHan(hyp.title);
     const foldedArtist = foldHan(primaryArtist);
     const list = [];
@@ -671,9 +798,16 @@ class LyricsService {
       if (!q || list.some(x => x.q === q)) return;
       list.push({ title: t, artist: a, q });
     };
-    if (allArtists) add(hyp.title, allArtists);
-    if (foldedTitle !== hyp.title || foldedArtist !== allArtists) add(foldedTitle, foldedArtist);
-    add(foldedTitle, '');
+    // Prefer Simplified folded query first for Han songs so KuGou/NetEase match immediately
+    if (HAN_RE.test(foldedTitle) || HAN_RE.test(foldedArtist)) {
+      if (foldedArtist) add(foldedTitle, foldedArtist);
+      if (allArtists && (hyp.title !== foldedTitle || allArtists !== foldedArtist)) add(hyp.title, allArtists);
+      add(foldedTitle, '');
+    } else {
+      if (allArtists) add(hyp.title, allArtists);
+      if (foldedTitle !== hyp.title || foldedArtist !== allArtists) add(foldedTitle, foldedArtist);
+      add(foldedTitle, '');
+    }
     return list.slice(0, 3);
   }
 
@@ -885,11 +1019,11 @@ class LyricsService {
     const valid = results.filter(r => r && !r._networkError && Array.isArray(r.rows) && r.rows.length > 0);
     if (!valid.length) return null;
     valid.sort((a, b) => {
-      // 1. Synced always beats plain
-      if (a.synced !== b.synced) return a.synced ? -1 : 1;
-      // 2. Recording identity score difference > 14 wins directly
+      // 1. Recording identity score difference > 12 always wins before timing/provider preferences
       const scoreDiff = (b.score || 0) - (a.score || 0);
-      if (Math.abs(scoreDiff) > 14) return scoreDiff;
+      if (Math.abs(scoreDiff) > 12 && (a.synced === b.synced || Math.abs(scoreDiff) > 28)) return scoreDiff;
+      // 2. Synced beats plain for comparable recordings
+      if (a.synced !== b.synced) return a.synced ? -1 : 1;
       // 3. Equivalent identity: prefer word-timed YRC, then native translations, then higher score
       if (a.isWordTimed !== b.isWordTimed) return a.isWordTimed ? -1 : 1;
       const aAux = Object.keys(a.nativeZh || {}).length + Object.keys(a.romaji || {}).length;
@@ -900,22 +1034,17 @@ class LyricsService {
     return valid[0];
   }
 
-  async _resolveTrack(title, artist, album, durationMs) {
-    const parsed = parseMediaTrack(title, artist);
-    const hyp = parsed.primary;
+  async _resolveHypothesis(hyp, album, durationMs) {
     const isHan = HAN_RE.test(hyp.title) || hyp.artists.some(a => HAN_RE.test(a));
-
     const safe = p => p.catch(() => ({ _networkError: true }));
 
-    let batch1;
     if (isHan) {
-      // Chinese tracks: run KuGou + NetEase in parallel!
-      batch1 = await Promise.all([
+      const batch1 = await Promise.all([
         safe(this._fetchKuGou(hyp, durationMs)),
         safe(this._fetchNetEase(hyp, durationMs)),
       ]);
       const winner1 = this._pickBestResult(batch1);
-      if (winner1?.synced) return winner1;
+      if (winner1?.synced && (winner1.score || 0) >= 65) return winner1;
 
       const lr = await safe(this._fetchLrcLib(hyp, album, durationMs));
       const winner2 = this._pickBestResult([...batch1, lr]);
@@ -924,19 +1053,36 @@ class LyricsService {
       return null;
     }
 
-    // Non-Han tracks: run NetEase + LRCLIB in parallel, fallback to KuGou
-    batch1 = await Promise.all([
+    const batch1 = await Promise.all([
       safe(this._fetchNetEase(hyp, durationMs)),
       safe(this._fetchLrcLib(hyp, album, durationMs)),
     ]);
     const winner1 = this._pickBestResult(batch1);
-    if (winner1?.synced) return winner1;
+    if (winner1?.synced && (winner1.score || 0) >= 65) return winner1;
 
     const kg = await safe(this._fetchKuGou(hyp, durationMs));
     const winner2 = this._pickBestResult([...batch1, kg]);
     if (winner2) return winner2;
     if (batch1.every(r => r?._networkError) && kg?._networkError) return { _networkError: true };
     return null;
+  }
+
+  async _resolveTrack(title, artist, album, durationMs, appId = '') {
+    const parsed = parseMediaTrack(title, artist, appId);
+    const candidates = [];
+    let allNetworkErrors = true;
+    for (const hyp of parsed.hypotheses.slice(0, 3)) {
+      const res = await this._resolveHypothesis(hyp, album, durationMs);
+      if (!res?._networkError) allNetworkErrors = false;
+      if (res && !res._networkError) {
+        candidates.push(res);
+        // High-confidence synced recording hit -> stop immediately!
+        if (res.synced && (res.score || 0) >= 82) return res;
+      }
+    }
+    const winner = this._pickBestResult(candidates);
+    if (winner) return winner;
+    return allNetworkErrors && parsed.hypotheses.length ? { _networkError: true } : null;
   }
 
   _targetForLanguage(lang, primaryLang) {
@@ -999,6 +1145,7 @@ class LyricsService {
     const title = typeof media?.title === 'string' ? media.title.trim() : '';
     const artist = typeof media?.artist === 'string' ? media.artist.trim() : '';
     const album = typeof media?.album === 'string' ? media.album.trim() : '';
+    const appId = typeof media?.appId === 'string' ? media.appId.trim() : (typeof media?.appName === 'string' ? media.appName.trim() : '');
     const durationMs = Number(media?.durationMs) || 0;
 
     if (!media?.active || !title) {
@@ -1026,7 +1173,17 @@ class LyricsService {
     }
 
     const trackKey = `${title}||${artist}`;
-    if (trackKey === this.current.trackKey && ['loading', 'ready', 'not-found'].includes(this.current.status)) {
+    const now = Date.now();
+    const metadataUpgraded = this.current.status === 'not-found' && (
+      (durationMs > 10_000 && !(this.current._resolvedDurationMs > 10_000)) ||
+      (album && !this.current._resolvedAlbum)
+    );
+    const notFoundExpired = this.current.status === 'not-found' && this.current._expiresAt && now >= this.current._expiresAt;
+    if (trackKey === this.current.trackKey && (
+      this.current.status === 'loading' ||
+      this.current.status === 'ready' ||
+      (this.current.status === 'not-found' && !metadataUpgraded && !notFoundExpired)
+    )) {
       if (normalizedLang !== this.current.language) {
         return this.setLanguage(normalizedLang);
       }
@@ -1035,7 +1192,11 @@ class LyricsService {
 
     const jobId = ++this.jobSeq;
     const cached = this._getCache(trackKey);
-    if (cached) {
+    const cacheValid = cached && (
+      cached.status === 'ready' ||
+      ((!cached._expiresAt || now < cached._expiresAt) && !(durationMs > 10_000 && !(cached._resolvedDurationMs > 10_000)) && !(album && !cached._resolvedAlbum))
+    );
+    if (cacheValid) {
       this.current = { ...cached, language: normalizedLang, translating: false };
       this._emit();
       await this._ensureLanguageLoaded(jobId, normalizedLang);
@@ -1060,7 +1221,7 @@ class LyricsService {
     };
     this._emit();
 
-    const resolved = await this._resolveTrack(title, artist, album, durationMs);
+    const resolved = await this._resolveTrack(title, artist, album, durationMs, appId);
     if (jobId !== this.jobSeq) return this.snapshot();
 
     if (!resolved || resolved._networkError || !resolved.rows?.length) {
@@ -1080,6 +1241,9 @@ class LyricsService {
         rows: [],
         translations: {},
         error: isNetErr ? '网络波动，稍后自动重试歌词' : '暂未找到该曲目的同步歌词',
+        _expiresAt: isNetErr ? 0 : Date.now() + NOT_FOUND_TTL_MS,
+        _resolvedDurationMs: durationMs,
+        _resolvedAlbum: album,
       };
       this.current = notFound;
       if (!isNetErr) this._setCache(trackKey, notFound);

@@ -8,6 +8,8 @@ const path = require('node:path');
 
 const { BeatDetectorService, parseBeatPayload, demoBeat } = require('../src/beat-service.cjs');
 const { parseMediaPayload, projectMediaPositionMs, demoMedia } = require('../src/media-service.cjs');
+const { createLyricsClock } = require('../src/lyrics-clock.js');
+const { T2S_MAP } = require('../src/t2s-map.cjs');
 const {
   LyricsService,
   parseLrc,
@@ -314,6 +316,129 @@ test('lyrics-service: Chinese YouTube lyrics channel parsing, Trad/Simp folding,
   assert.equal(snap.synced, true);
   assert.equal(snap.rows[0].original, '翻转星空下的约定');
   assert.ok(searchedUrls.every(u => !u.includes('Boba Beats') && !u.includes('我經歷過')), `Polluted search query detected: ${JSON.stringify(searchedUrls)}`);
+});
+
+test('lyrics-service: complete T2S map, YouTube MV【Title】, Bilibili【Artist】, swapped order, OST parens, and weak channel artist', async () => {
+  assert.ok(Object.keys(T2S_MAP).length >= 2400, `Expected full T2S dictionary (>=2400), got ${Object.keys(T2S_MAP).length}`);
+  assert.equal(foldHan('薛之謙 動物世界 鍾漢良 以後 鄧紫棋 林俊傑 周杰倫'), '薛之谦 动物世界 钟汉良 以后 邓紫棋 林俊杰 周杰伦');
+  assert.equal(foldHan('林芸 姐 干 台 里 后 发 钟'), '林芸 姐 干 台 里 后 发 钟');
+
+  // YouTube official MV "Artist【Title】HD Official MV" with bilingual artist + MV longer duration
+  const mv = parseMediaTrack('薛之謙 Joker Xue【動物世界】HD 高清官方歌詞版 MV', '海蝶音樂/太合音樂 Taihe Music-精選', 'MSEdge');
+  assert.equal(mv.primary.title, '動物世界');
+  assert.equal(mv.primary.artistConfidence, 'strong');
+  assert.ok(mv.primary.artists.includes('薛之謙'));
+  const mvScore = scoreCandidate(mv.primary, '', 297000, '动物世界', '薛之谦', 230000);
+  const mvWrongScore = scoreCandidate(mv.primary, '', 297000, '动物世界', '某翻唱歌手', 230000);
+  assert.ok(mvScore >= 90, `Official MV with strong title+artist should score >=90, got ${mvScore}`);
+  assert.ok(mvWrongScore < 35, `Wrong singer must still be rejected (<35), got ${mvWrongScore}`);
+
+  // Bilibili "【Artist】Title"
+  const bili = parseMediaTrack('【薛之谦】动物世界', 'Bilibili', 'MSEdge');
+  assert.equal(bili.primary.title, '动物世界');
+  assert.deepEqual(bili.primary.artists, ['薛之谦']);
+
+  // OST parenthetical must NOT hijack song title with drama name!
+  const ost = parseMediaTrack('动物世界 (电视剧《测试》主题曲)', '薛之谦', 'cloudmusic.exe');
+  assert.equal(ost.primary.title, '动物世界');
+  assert.deepEqual(ost.primary.artists, ['薛之谦']);
+
+  // Plain title + browser uploader channel -> weak artist metadata does NOT reject the real singer
+  const plainBrowser = parseMediaTrack('动物世界', 'Boba Beats', 'MSEdge');
+  assert.equal(plainBrowser.primary.artistConfidence, 'weak');
+  assert.ok(scoreCandidate(plainBrowser.primary, '', 230000, '动物世界', '薛之谦', 230000) >= 80);
+
+  // Swapped "Title - Artist" resolves via secondary hypothesis with NetEase YRC fixture (id 468517654)
+  let allowSuccess = false;
+  const svc = new LyricsService({
+    fetchImpl: async url => {
+      const dec = decodeURIComponent(url);
+      if (dec.includes('music.163.com/api/cloudsearch')) {
+        if (!allowSuccess || !dec.includes('动物世界')) return { ok: true, async json() { return { result: { songs: [] } }; } };
+        return {
+          ok: true,
+          async json() {
+            return { result: { songs: [{ id: 468517654, name: '动物世界', ar: [{ name: '薛之谦' }], dt: 230000 }] } };
+          },
+        };
+      }
+      if (dec.includes('/api/song/lyric')) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              yrc: { lyric: '[10770,2360](10770,280,0)东(11050,230,0)打(11280,160,0)一(11440,200,0)下(11640,260,0)西(11900,300,0)戳(12200,280,0)一(12480,650,0)下' },
+              lrc: { lyric: '[00:10.91]东打一下西戳一下' },
+            };
+          },
+        };
+      }
+      return { ok: true, async json() { return { data: { info: [] } }; } };
+    },
+  });
+
+  // First call misses with durationMs=0 -> cached briefly; upgrading durationMs retries & succeeds!
+  const miss = await svc.syncForMedia({ active: true, title: '动物世界 - 薛之谦', artist: '网易云音乐', appId: 'MSEdge', durationMs: 0 }, 'original');
+  assert.equal(miss.status, 'not-found');
+  allowSuccess = true;
+  const hit = await svc.syncForMedia({ active: true, title: '动物世界 - 薛之谦', artist: '网易云音乐', appId: 'MSEdge', durationMs: 230000 }, 'original');
+  assert.equal(hit.status, 'ready');
+  assert.equal(hit.provider, 'netease-yrc');
+  assert.equal(hit.synced, true);
+  assert.equal(hit.rows[0].original, '东打一下西戳一下');
+  assert.equal(hit.rows[0].tokens.length, 8);
+});
+
+test('lyrics-clock: mid-song pre-boot SMTC anchor advances cleanly and missing timestamps never snap back', () => {
+  let wall = 1_796_396_101_400;
+  let perf = 250; // Stage window just opened 250ms ago while song is 180s in!
+  const clock = createLyricsClock({ nowWall: () => wall, nowPerf: () => perf });
+
+  // Mid-song Edge SMTC sample (lastUpdatedUtcMs predates window boot by 180.5s!)
+  clock.sync({
+    active: true, status: 'playing', title: '动物世界', artist: '薛之谦', trackGeneration: 1,
+    hasTimeline: true, positionMs: 36, durationMs: 230_000, lastUpdatedUtcMs: wall - 180_508, playbackRate: 1,
+  });
+  assert.equal(Math.round(clock.positionMs(perf)), 180_544);
+  perf += 1200;
+  wall += 1200;
+  assert.equal(Math.round(clock.positionMs(perf)), 181_744, 'must advance smoothly instead of freezing at 36ms!');
+
+  // Minor (<900ms) SMTC poll drift must NOT bounce the clock backwards
+  clock.sync({
+    active: true, status: 'playing', title: '动物世界', artist: '薛之谦', trackGeneration: 1,
+    hasTimeline: true, positionMs: 181_300, durationMs: 230_000, lastUpdatedUtcMs: wall, playbackRate: 1,
+  });
+  assert.equal(Math.round(clock.positionMs(perf)), 181_744);
+
+  // Real user seek (>900ms) immediately snaps to the new position
+  clock.sync({
+    active: true, status: 'playing', title: '动物世界', artist: '薛之谦', trackGeneration: 1,
+    hasTimeline: true, positionMs: 42_000, durationMs: 230_000, lastUpdatedUtcMs: wall, playbackRate: 1,
+  });
+  assert.equal(Math.round(clock.positionMs(perf)), 42_000);
+
+  // Missing lastUpdatedUtcMs (0) across repeated broadcasts must NEVER snap backwards to samplePosMs!
+  clock.sync({
+    active: true, status: 'playing', title: '晴天', artist: '周杰伦', trackGeneration: 2,
+    hasTimeline: true, positionMs: 12_000, durationMs: 269_000, lastUpdatedUtcMs: 0, sampledAtMs: wall, playbackRate: 1,
+  });
+  perf += 3500;
+  wall += 3500;
+  clock.sync({
+    active: true, status: 'playing', title: '晴天', artist: '周杰伦', trackGeneration: 2,
+    hasTimeline: true, positionMs: 12_000, durationMs: 269_000, lastUpdatedUtcMs: 0, sampledAtMs: wall, playbackRate: 1,
+  });
+  assert.equal(Math.round(clock.positionMs(perf)), 15_500);
+
+  // Pause freezes smoothly; resume advances from paused position
+  clock.sync({
+    active: true, status: 'paused', title: '晴天', artist: '周杰伦', trackGeneration: 2,
+    hasTimeline: true, positionMs: 15_500, durationMs: 269_000, lastUpdatedUtcMs: wall, playbackRate: 1,
+  });
+  perf += 5000;
+  wall += 5000;
+  assert.equal(Math.round(clock.positionMs(perf)), 15_500);
 });
 
 test('character-library & settings: both built-in avatars expose musicUrl and settings include lyrics options', () => {

@@ -1,7 +1,7 @@
 {
   "name": "antigravity-maid-widget",
   "displayName": "Agent 助手 (Agent Assistant)",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Control and play with your local Agent 助手 desktop companion (640x188 floating artistic progressive karaoke lyrics bubble, federated KuGou + NetEase + LRCLIB Chinese/Traditional/Global lyrics engine, silky beat-synced left-right pendulum sway, bespoke headphone sprites, Windows native OCR & translation, Antigravity + Codex sync).",
   "logo": "assets/logo.png",
   "suggestedPrompts": [

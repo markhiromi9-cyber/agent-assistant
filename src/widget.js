@@ -398,6 +398,7 @@ let singingManualOpen = false;
 let singingDismissedGen = -1;
 let singingLastTrackGen = -1;
 let lastExternalLyricsStage = false;
+let lastLyricsSurface = 'normal';
 
 function isNormalBubbleInputFocused() {
   const el = document.activeElement;
@@ -407,6 +408,11 @@ function isNormalBubbleInputFocused() {
 
 function shouldShowSingingBubble(value = current) {
   if (!value || value.settings?.showBubble === false || value.settings?.musicSync === false) return false;
+  if (typeof value.lyricsSurface === 'string') {
+    if (value.lyricsSurface !== 'inline') return false;
+    if (isNormalBubbleInputFocused() || miniChat?.isExpanded) return false;
+    return true;
+  }
   if (value.externalLyricsStage === true) return false;
   const media = value.media || {};
   if (media.active !== true) return false;
@@ -421,28 +427,34 @@ function shouldShowSingingBubble(value = current) {
 }
 
 function syncBubbleSurface(value = current) {
-  const externalStage = value?.externalLyricsStage === true;
+  const externalStage = value?.lyricsSurface === 'floating' || value?.externalLyricsStage === true;
   const externalChanged = externalStage !== lastExternalLyricsStage;
   lastExternalLyricsStage = externalStage;
   const next = shouldShowSingingBubble(value);
   const changed = next !== singingSurfaceActive;
   singingSurfaceActive = next;
+  const resolvedSurface = externalStage ? 'floating' : (singingSurfaceActive ? 'inline' : 'normal');
+  const surfaceChanged = resolvedSurface !== lastLyricsSurface;
+  lastLyricsSurface = resolvedSurface;
+
   $('widget')?.classList.toggle('is-singing-stage', singingSurfaceActive || externalStage);
   const enabled = value?.settings?.showBubble !== false;
-  if (changed || externalChanged || singingSurfaceActive) {
+  if (changed || externalChanged || surfaceChanged || singingSurfaceActive || externalStage) {
     setBubbleVisible(enabled);
+  }
+  if (externalStage || singingSurfaceActive) {
+    clearTimeout(hideTimer);
   }
   if (changed) {
     if (singingSurfaceActive) {
-      clearTimeout(hideTimer);
-      updateSingingStage(value, true);
-      syncKaraokeLoop(true);
+      updateSingingStage(value, false);
+      syncKaraokeLoop(value?.media?.status === 'playing');
     } else {
       syncKaraokeLoop(false);
       if (document.activeElement?.closest('#singing-bubble')) document.activeElement.blur();
       if (!externalStage) reveal();
     }
-  } else if (externalChanged && !externalStage) {
+  } else if ((externalChanged || surfaceChanged) && resolvedSurface === 'normal') {
     reveal();
   }
 }
@@ -458,7 +470,7 @@ function reveal() {
 }
 function setBubbleVisible(visible) {
   if (!visible) miniChat?.setExpanded(false, false);
-  const externalStage = current?.externalLyricsStage === true;
+  const externalStage = current?.lyricsSurface === 'floating' || current?.externalLyricsStage === true;
   const showSinging = visible && singingSurfaceActive && !externalStage;
   const showNormal = visible && !singingSurfaceActive && !externalStage;
   const bubbleEl = $('bubble');
@@ -633,7 +645,7 @@ function cancelTalkPointer() { if (talkPointer !== null) { talkPointer = null; r
 $('talk').addEventListener('pointercancel', cancelTalkPointer);
 $('talk').addEventListener('lostpointercapture', cancelTalkPointer);
 window.addEventListener('blur', cancelTalkPointer);
-$('talk').addEventListener('click', event => { if (current?.externalLyricsStage) void window.maid.dismissLyricsStage?.(); if (singingSurfaceActive) { singingManualOpen = false; singingDismissedGen = Number(current?.media?.trackGeneration) || 0; syncBubbleSurface(current); } if(!visibleBubblePages().includes('phrase')) notice('台词页已隐藏，可在设置中开启'); else if(mode === 'phrase' && !conversationVisible) nextPhrase(); else setMode('phrase'); if (event.detail === 0) bounce(); });
+$('talk').addEventListener('click', event => { if (current?.lyricsSurface && current.lyricsSurface !== 'normal') void window.maid.dismissLyricsStage?.(); else if (current?.externalLyricsStage) void window.maid.dismissLyricsStage?.(); if (singingSurfaceActive) { singingManualOpen = false; singingDismissedGen = Number(current?.media?.trackGeneration) || 0; syncBubbleSurface(current); } if(!visibleBubblePages().includes('phrase')) notice('台词页已隐藏，可在设置中开启'); else if(mode === 'phrase' && !conversationVisible) nextPhrase(); else setMode('phrase'); if (event.detail === 0) bounce(); });
 $('settings').addEventListener('click', () => window.maid.action('settings'));
 $('hide').addEventListener('click', () => window.maid.action('hide'));
 document.addEventListener('contextmenu', e => { e.preventDefault(); window.maid.action('settings'); });
@@ -1751,9 +1763,8 @@ $('weather-ambient-pill')?.addEventListener('click', event => {
 $('weather-media-pill')?.addEventListener('click', event => {
   event.stopPropagation();
   if (visibleBubblePages().includes('lyrics')) {
-    if (window.maid.openLyricsStage && !current?.windowContainment?.enabled) {
-      void window.maid.openLyricsStage();
-    } else {
+    if (window.maid.openLyricsStage) void window.maid.openLyricsStage();
+    if (typeof current?.lyricsSurface !== 'string') {
       singingManualOpen = true;
       singingDismissedGen = -1;
       syncBubbleSurface(current);
@@ -1766,9 +1777,8 @@ $('weather-media-pill')?.addEventListener('click', event => {
 $('media-open-lyrics')?.addEventListener('click', event => {
   event.stopPropagation();
   if (visibleBubblePages().includes('lyrics')) {
-    if (window.maid.openLyricsStage && !current?.windowContainment?.enabled) {
-      void window.maid.openLyricsStage();
-    } else {
+    if (window.maid.openLyricsStage) void window.maid.openLyricsStage();
+    if (typeof current?.lyricsSurface !== 'string') {
       singingManualOpen = true;
       singingDismissedGen = -1;
       syncBubbleSurface(current);
@@ -1781,8 +1791,11 @@ $('singing-back')?.addEventListener('click', event => {
   event.stopPropagation();
   singingManualOpen = false;
   singingDismissedGen = Number(current?.media?.trackGeneration) || 0;
-  syncBubbleSurface(current);
-  reveal();
+  if (window.maid.dismissLyricsStage) void window.maid.dismissLyricsStage();
+  if (typeof current?.lyricsSurface !== 'string') {
+    syncBubbleSurface(current);
+    reveal();
+  }
 });
 for (const [id, cmd] of [
   ['media-prev', 'previous'], ['media-toggle', 'toggle'], ['media-next', 'next'],
@@ -1796,30 +1809,13 @@ for (const [id, cmd] of [
   });
 }
 
-const lyricsAnchor = {
-  trackKey: '',
-  trackGeneration: 0,
-  status: 'stopped',
-  positionMs: 0,
-  anchorPerfMs: 0,
-  anchorWallMs: 0,
-  playbackRate: 1,
-  hasTimeline: false,
-  durationMs: 0,
-};
-const lyricsManualSync = {
-  trackKey: '',
-  basePosMs: 0,
-  basePerfMs: 0,
-  pausedPosMs: 0,
-  activePlainIdx: -1,
-};
+const lyricsClock = window.MaidLyricsClock.createLyricsClock();
 let lyricsRenderedKey = '';
 let lyricsActiveIdx = -99;
 let lyricsPlainListKey = '';
 
 const karaokeState = {
-  renderedKey: '',
+  lineContentSig: '',
   activeIdx: -99,
   plainListKey: '',
   tokens: [], // [{ el, startMs, endMs, lastP }]
@@ -1962,81 +1958,33 @@ function getLyricLineDisplay(lyrics, row) {
 
 function syncLyricsAnchor(value) {
   const media = value?.media || {};
-  const trackKey = media.active && media.title ? `${media.title}||${media.artist || ''}` : '';
   const gen = Number(media.trackGeneration) || 0;
-  const trackChanged = trackKey !== lyricsAnchor.trackKey || gen !== lyricsAnchor.trackGeneration;
-  if (trackChanged) {
-    lyricsManualSync.trackKey = trackKey;
-    lyricsManualSync.basePosMs = 0;
-    lyricsManualSync.basePerfMs = 0;
-    lyricsManualSync.pausedPosMs = 0;
-    lyricsManualSync.activePlainIdx = -1;
+  const res = lyricsClock.sync(media);
+  if (res.trackChanged) {
+    lyricsActiveIdx = -99;
+    lyricsRenderedKey = '';
+    lyricsPlainListKey = '';
+    karaokeState.activeIdx = -99;
+    karaokeState.lineContentSig = '';
+    karaokeState.plainListKey = '';
     if (gen !== singingLastTrackGen) {
       singingLastTrackGen = gen;
       if (singingDismissedGen !== gen) singingDismissedGen = -1;
     }
     if (!media.active) singingManualOpen = false;
-  } else if (lyricsManualSync.basePerfMs > 0) {
-    const wasPlaying = lyricsAnchor.status === 'playing';
-    const nowPlaying = media.status === 'playing';
-    if (wasPlaying && !nowPlaying) {
-      lyricsManualSync.pausedPosMs = lyricsManualSync.basePosMs + Math.max(0, performance.now() - lyricsManualSync.basePerfMs);
-    } else if (!wasPlaying && nowPlaying) {
-      lyricsManualSync.basePosMs = lyricsManualSync.pausedPosMs;
-      lyricsManualSync.basePerfMs = performance.now();
-    }
-  }
-
-  const nowWall = Date.now();
-  const nowPerf = performance.now();
-  const hasTimeline = media.hasTimeline === true;
-  const lastUpdated = Number(media.lastUpdatedUtcMs) || 0;
-  const wallAnchor = lastUpdated > 0 && Math.abs(nowWall - lastUpdated) < 60 * 60 * 1000 ? lastUpdated : nowWall;
-  const ageMs = Math.max(0, nowWall - wallAnchor);
-  const newPos = Math.max(0, Number(media.positionMs) || 0);
-  const newRate = Number(media.playbackRate) > 0 ? Number(media.playbackRate) : 1;
-  const sameSample = !trackChanged
-    && lyricsAnchor.status === (media.status || 'stopped')
-    && lyricsAnchor.hasTimeline === hasTimeline
-    && lyricsAnchor.positionMs === newPos
-    && lyricsAnchor.anchorWallMs === wallAnchor;
-
-  if (!sameSample) {
-    lyricsAnchor.trackKey = trackKey;
-    lyricsAnchor.trackGeneration = gen;
-    lyricsAnchor.status = media.status || 'stopped';
-    lyricsAnchor.positionMs = newPos;
-    lyricsAnchor.anchorWallMs = wallAnchor;
-    lyricsAnchor.anchorPerfMs = nowPerf - ageMs;
-    lyricsAnchor.playbackRate = newRate;
-    lyricsAnchor.hasTimeline = hasTimeline;
-    lyricsAnchor.durationMs = Math.max(0, Number(media.durationMs) || 0);
   }
 }
 
 function projectLyricsPositionMs(nowPerf = performance.now()) {
-  if (lyricsAnchor.hasTimeline) {
-    let pos = lyricsAnchor.positionMs;
-    if (lyricsAnchor.status === 'playing' && lyricsAnchor.anchorPerfMs > 0) {
-      pos += Math.max(0, nowPerf - lyricsAnchor.anchorPerfMs) * lyricsAnchor.playbackRate;
-    }
-    if (lyricsAnchor.durationMs > 0) pos = Math.min(lyricsAnchor.durationMs, pos);
-    return Math.max(0, pos);
-  }
-  if (lyricsManualSync.trackKey === lyricsAnchor.trackKey && lyricsManualSync.basePerfMs > 0) {
-    if (lyricsAnchor.status === 'playing') {
-      return Math.max(0, lyricsManualSync.basePosMs + Math.max(0, nowPerf - lyricsManualSync.basePerfMs));
-    }
-    return Math.max(0, lyricsManualSync.pausedPosMs);
-  }
-  return -1;
+  return lyricsClock.positionMs(nowPerf);
 }
 
 function renderLyricsPlainList(lyrics, rows, canManualSync) {
   const listEl = $('lyrics-plain-list');
   if (!listEl) return;
+  const activePlainIdx = lyricsClock.getActivePlainIdx();
   const trKey = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
-  const listKey = `${lyrics.trackKey}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${lyricsManualSync.activePlainIdx}`;
+  const listKey = `${lyrics.trackKey}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${activePlainIdx}`;
   if (listKey === lyricsPlainListKey) return;
   lyricsPlainListKey = listKey;
   listEl.replaceChildren();
@@ -2045,22 +1993,20 @@ function renderLyricsPlainList(lyrics, rows, canManualSync) {
     const disp = getLyricLineDisplay(lyrics, row);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'lyrics-plain-row' + (lyricsManualSync.activePlainIdx === i ? ' is-active' : '');
+    btn.className = 'lyrics-plain-row' + (activePlainIdx === i ? ' is-active' : '');
     btn.textContent = disp.sub ? `${disp.main} · ${disp.sub}` : disp.main;
     btn.title = canManualSync ? t('点击从这句开始同步演唱') : disp.main;
     btn.addEventListener('click', event => {
       event.stopPropagation();
       if (canManualSync && row.timeMs >= 0) {
-        lyricsManualSync.trackKey = lyricsAnchor.trackKey;
-        lyricsManualSync.basePosMs = row.timeMs;
-        lyricsManualSync.pausedPosMs = row.timeMs;
-        lyricsManualSync.basePerfMs = performance.now();
+        lyricsClock.setManualPosition(row.timeMs, i);
         lyricsActiveIdx = -99;
         karaokeState.activeIdx = -99;
+        karaokeState.lineContentSig = '';
         updateSingingLyricsFrame(current, true);
         updateSingingStage(current, true);
       } else {
-        lyricsManualSync.activePlainIdx = i;
+        lyricsClock.setActivePlainIdx(i);
         lyricsPlainListKey = '';
         renderLyricsPlainList(lyrics, rows, canManualSync);
       }
@@ -2178,8 +2124,9 @@ function updateSingingLyricsFrame(value = current, force = false) {
 function renderSingingPlainList(lyrics, rows, canManualSync) {
   const listEl = $('singing-plain-list');
   if (!listEl) return;
+  const activePlainIdx = lyricsClock.getActivePlainIdx();
   const trKey = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
-  const listKey = `${lyrics.trackKey}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${lyricsManualSync.activePlainIdx}`;
+  const listKey = `${lyrics.trackKey}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${activePlainIdx}`;
   if (listKey === karaokeState.plainListKey) return;
   karaokeState.plainListKey = listKey;
   listEl.replaceChildren();
@@ -2188,22 +2135,20 @@ function renderSingingPlainList(lyrics, rows, canManualSync) {
     const disp = getLyricLineDisplay(lyrics, row);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'singing-plain-row' + (lyricsManualSync.activePlainIdx === i ? ' is-active' : '');
+    btn.className = 'singing-plain-row' + (activePlainIdx === i ? ' is-active' : '');
     btn.textContent = disp.sub ? `${disp.main} · ${disp.sub}` : disp.main;
     btn.title = canManualSync ? t('点击从这句开始同步演唱') : disp.main;
     btn.addEventListener('click', event => {
       event.stopPropagation();
       if (canManualSync && row.timeMs >= 0) {
-        lyricsManualSync.trackKey = lyricsAnchor.trackKey;
-        lyricsManualSync.basePosMs = row.timeMs;
-        lyricsManualSync.pausedPosMs = row.timeMs;
-        lyricsManualSync.basePerfMs = performance.now();
+        lyricsClock.setManualPosition(row.timeMs, i);
         lyricsActiveIdx = -99;
         karaokeState.activeIdx = -99;
+        karaokeState.lineContentSig = '';
         updateSingingLyricsFrame(current, true);
         updateSingingStage(current, true);
       } else {
-        lyricsManualSync.activePlainIdx = i;
+        lyricsClock.setActivePlainIdx(i);
         karaokeState.plainListKey = '';
         renderSingingPlainList(lyrics, rows, canManualSync);
       }
@@ -2285,7 +2230,8 @@ function updateSingingStage(value = current, force = false) {
   const showEmpty = msg => {
     karaokeState.tokens = [];
     karaokeState.activeIdx = -99;
-    emptyEl.textContent = msg;
+    karaokeState.lineContentSig = '';
+    if (emptyEl.textContent !== msg) emptyEl.textContent = msg;
     emptyEl.hidden = false;
     karaokeEl.hidden = true;
     plainEl.hidden = true;
@@ -2295,7 +2241,7 @@ function updateSingingStage(value = current, force = false) {
     showEmpty(t('🎵 正在获取「{title}」的同步歌词…', { title: media.title || '' }));
     return;
   }
-  if (lyrics.status === 'not-found' || !rows.length) {
+  if (lyrics.status === 'not-found' || lyrics.status === 'error' || !rows.length) {
     showEmpty(media.title ? `♪ ${media.title} ♪` : t('暂未找到这首歌的同步歌词，但星喵依然跟着节拍晃动喵～ 🎵'));
     return;
   }
@@ -2304,6 +2250,7 @@ function updateSingingStage(value = current, force = false) {
   if (!lyrics.synced || posMs < 0) {
     karaokeState.tokens = [];
     karaokeState.activeIdx = -99;
+    karaokeState.lineContentSig = '';
     emptyEl.hidden = true;
     karaokeEl.hidden = true;
     plainEl.hidden = false;
@@ -2316,32 +2263,39 @@ function updateSingingStage(value = current, force = false) {
   karaokeEl.hidden = false;
 
   const idx = binarySearchLyricIndex(rows, posMs);
-  const trSig = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
-  const renderKey = `${lyrics.trackKey}|${lyrics.language}|${lyrics.translating}|${trSig}`;
+  let nextMainText = '';
+  let nextSubText = '';
+  let nextClassName = 'singing-main';
+  let nextTokens = null;
 
-  if (force || idx !== karaokeState.activeIdx || renderKey !== karaokeState.renderedKey) {
+  if (idx < 0) {
+    const introText = media.title || '♪ … ♪';
+    const firstDisp = getLyricLineDisplay(lyrics, rows[0]);
+    nextMainText = `♪ ${introText} ♪`;
+    nextSubText = firstDisp?.main || '';
+    nextClassName = 'singing-main is-short';
+    nextTokens = [{ text: nextMainText, startMs: 0, endMs: Math.max(1000, Number(rows[0]?.timeMs) || 3000) }];
+  } else {
+    const row = rows[idx];
+    const nextRow = idx + 1 < rows.length ? rows[idx + 1] : null;
+    const disp = getLyricLineDisplay(lyrics, row);
+    const weight = visualTextWeight(disp.main);
+    nextMainText = disp.main;
+    nextSubText = disp.sub || '';
+    nextClassName = 'singing-main' + (weight <= 20 ? ' is-short' : weight > 34 ? ' is-long' : '');
+    nextTokens = getKaraokeLineTokens(lyrics, row, nextRow, disp.main);
+  }
+
+  const firstTok = nextTokens[0];
+  const lastTok = nextTokens[nextTokens.length - 1];
+  const lineContentSig = `${lyrics.trackKey}|${idx}|${nextMainText}|${nextTokens.length}|${firstTok?.startMs ?? 0}|${lastTok?.endMs ?? 0}`;
+
+  if (force || idx !== karaokeState.activeIdx || lineContentSig !== karaokeState.lineContentSig) {
     const lineChanged = idx !== karaokeState.activeIdx;
     karaokeState.activeIdx = idx;
-    karaokeState.renderedKey = renderKey;
-
-    if (idx < 0) {
-      const introText = media.title || '♪ … ♪';
-      const firstDisp = getLyricLineDisplay(lyrics, rows[0]);
-      mainEl.className = 'singing-main is-short';
-      buildKaraokeDom(mainEl, [{ text: `♪ ${introText} ♪`, startMs: 0, endMs: Math.max(1000, Number(rows[0]?.timeMs) || 3000) }]);
-      subEl.textContent = firstDisp?.main || '';
-      subEl.hidden = !firstDisp?.main;
-    } else {
-      const row = rows[idx];
-      const nextRow = idx + 1 < rows.length ? rows[idx + 1] : null;
-      const disp = getLyricLineDisplay(lyrics, row);
-      const weight = visualTextWeight(disp.main);
-      mainEl.className = 'singing-main' + (weight <= 20 ? ' is-short' : weight > 34 ? ' is-long' : '');
-      const tokens = getKaraokeLineTokens(lyrics, row, nextRow, disp.main);
-      buildKaraokeDom(mainEl, tokens);
-      subEl.textContent = disp.sub || '';
-      subEl.hidden = !disp.sub;
-    }
+    karaokeState.lineContentSig = lineContentSig;
+    mainEl.className = nextClassName;
+    buildKaraokeDom(mainEl, nextTokens);
 
     if (lineChanged && !reducedMotionQuery?.matches) {
       karaokeEl.classList.remove('is-entering');
@@ -2349,6 +2303,8 @@ function updateSingingStage(value = current, force = false) {
       karaokeEl.classList.add('is-entering');
     }
   }
+  if (subEl.textContent !== nextSubText) subEl.textContent = nextSubText;
+  subEl.hidden = !nextSubText;
 
   paintKaraokeTokens(posMs);
 }

@@ -349,7 +349,10 @@ class MediaService {
       this.trackGeneration += 1;
       this.zeroFreshStuckCount = 0;
     }
-    // Detect broken player clocks that repeatedly report fresh timestamps at position 0 while playing
+    if (trackChanged || next.status !== prev.status) {
+      this.zeroFreshStuckCount = 0;
+    }
+    // Detect broken player clocks that repeatedly report distinct fresh timestamps stuck at position 0 while playing
     if (next.active && next.status === 'playing' && next.hasTimeline && next.positionMs === 0 &&
         prev.active && prev.status === 'playing' && !trackChanged &&
         next.lastUpdatedUtcMs > 0 && next.lastUpdatedUtcMs !== prev.lastUpdatedUtcMs) {
