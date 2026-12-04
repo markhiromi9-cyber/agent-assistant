@@ -1,8 +1,8 @@
 {
   "name": "agent-assistant",
   "productName": "Agent助手",
-  "version": "1.2.0",
-  "description": "Agent 助手桌面挂件 · 区域截图原生 OCR 取字与极速翻译、专属扑红点动画、剪贴板管家、敲码节奏统计、Antigravity + Codex 双端连接与系统音乐律动",
+  "version": "1.3.0",
+  "description": "Agent 助手桌面挂件 · 真实节拍音频律动、多语种气泡同步歌词演唱、专属听音乐表情、区域截图原生 OCR 取字翻译、专属扑红点动画、剪贴板管家、敲码节奏统计与 Antigravity + Codex 双端连接",
   "main": "src/entry.cjs",
   "private": true,
   "license": "MIT",

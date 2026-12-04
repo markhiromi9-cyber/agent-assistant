@@ -21,6 +21,8 @@ const DEFAULTS = Object.freeze({
   fileEater: true,
   idleSleep: true,
   musicSync: true,
+  lyricsLang: 'bilingual',
+  autoLyricsBubble: false,
   clipboardHistory: true,
   typingRhythm: true,
   ocrAutoTranslate: false,
@@ -60,7 +62,7 @@ const DEFAULTS = Object.freeze({
   ],
 });
 
-const MODES = ['weather', 'desk', 'tools', 'fun', 'pomodoro', 'conversation', 'today', 'week', 'lastTurn', 'phrase'];
+const MODES = ['weather', 'desk', 'lyrics', 'tools', 'fun', 'pomodoro', 'conversation', 'today', 'week', 'lastTurn', 'phrase'];
 
 function clamp(value, min, max, fallback) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
@@ -73,9 +75,10 @@ function sanitize(input = {}) {
   if (typeof input.chatModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(input.chatModel)) s.chatModel = input.chatModel;
   if (['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(input.chatReasoningEffort)) s.chatReasoningEffort = input.chatReasoningEffort;
   if (typeof input.chatApiKey === 'string') s.chatApiKey = input.chatApiKey.trim().slice(0, 256);
-  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'petParticles', 'fileEater', 'idleSleep', 'musicSync', 'clipboardHistory', 'typingRhythm', 'ocrAutoTranslate', 'codexEnabled', 'autoWander', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
+  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'petParticles', 'fileEater', 'idleSleep', 'musicSync', 'autoLyricsBubble', 'clipboardHistory', 'typingRhythm', 'ocrAutoTranslate', 'codexEnabled', 'autoWander', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
     if (typeof input[key] === 'boolean') s[key] = input[key];
   }
+  if (['bilingual', 'original', 'zh-CN', 'en', 'ja', 'ko', 'romaji'].includes(input.lyricsLang)) s.lyricsLang = input.lyricsLang;
   if (typeof input.codexHome === 'string') {
     const cleanedHome = input.codexHome.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 260);
     s.codexHome = cleanedHome;

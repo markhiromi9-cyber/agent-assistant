@@ -27,6 +27,8 @@ const { ClipboardHistoryManager, demoClipboard } = require('./clipboard-history.
 const { TypingRhythmService, demoTyping } = require('./typing-rhythm.cjs');
 const { OcrService, demoOcr } = require('./ocr-service.cjs');
 const { TranslateService } = require('./translate-service.cjs');
+const { BeatDetectorService } = require('./beat-service.cjs');
+const { LyricsService, LYRICS_LANGUAGES, demoLyrics } = require('./lyrics-service.cjs');
 
 app.setName('agent-assistant');
 const demoMode = process.argv.includes('--demo');
@@ -41,8 +43,10 @@ let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
 
-let widget, settingsWindow, chatWindow, laserWindow, snipWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, clipboardManager, typingService, ocrService, translateService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let widget, settingsWindow, chatWindow, laserWindow, snipWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, beatService, lyricsService, clipboardManager, typingService, ocrService, translateService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
 let demoMediaState = demoMedia();
+let demoLyricsState = demoLyrics('bilingual');
+let wasMusicPlaying = false;
 let demoClipboardItems = demoClipboard();
 let demoTypingState = demoTyping();
 let demoOcrState = demoOcr();
@@ -138,6 +142,14 @@ function currentOcr() {
   if (demoMode) return { ...demoOcrState };
   return { ...ocrState };
 }
+function currentLyrics() {
+  if (demoMode) return { ...demoLyricsState, language: settings.lyricsLang || 'bilingual' };
+  return lyricsService ? lyricsService.snapshot() : {
+    status: 'idle', trackKey: '', title: '', artist: '', synced: false, provider: '',
+    language: settings.lyricsLang || 'bilingual', primaryLang: 'en', translating: false,
+    hasNativeZh: false, hasRomaji: false, rows: [], translations: {}, error: '',
+  };
+}
 function currentCodexMcp() {
   try { return codexMcpStatus({ codexHome: settings.codexHome || '' }); }
   catch { return { homeExists: false, installed: false, configPath: '', codexHome: '', cliAvailable: false }; }
@@ -162,6 +174,7 @@ function state() {
     fun: currentFun(),
     vitals: currentVitals(),
     media: currentMedia(),
+    lyrics: currentLyrics(),
     clipboard: currentClipboard(),
     typing: currentTyping(),
     ocr: currentOcr(),
@@ -172,7 +185,7 @@ function state() {
     laser: currentLaser(),
     demo: demoMode, version: app.getVersion(), characters, followSupported, followError: t(followError),
     windowContainment: windowModeState(), cornerDock: dock, visualPose: visualPoseState(dock),
-    activeCharacterId: active.id, characterUrl: active.url, walkUrls: active.walkUrls || [], pounceUrl: active.pounceUrl || null, characterName: i18n.characterName(active),
+    activeCharacterId: active.id, characterUrl: active.url, walkUrls: active.walkUrls || [], pounceUrl: active.pounceUrl || null, musicUrl: active.musicUrl || null, characterName: i18n.characterName(active),
   };
 }
 function broadcast() {
@@ -504,7 +517,16 @@ function updateSettings(patch) {
     void refresh({ manual: false });
   }
   if (Object.hasOwn(safe, 'musicSync') && !demoMode && mediaService) {
+    if (safe.musicSync === false) beatService?.setActive(false);
     void mediaService.poll();
+  }
+  if (Object.hasOwn(safe, 'lyricsLang')) {
+    if (demoMode) {
+      demoLyricsState = demoLyrics(settings.lyricsLang);
+      broadcastWidgetState();
+    } else if (lyricsService) {
+      void lyricsService.setLanguage(settings.lyricsLang);
+    }
   }
   if (Object.hasOwn(safe, 'typingRhythm') && !demoMode && typingService) {
     typingService.syncEnabled();
@@ -1506,6 +1528,26 @@ async function handleFunCommand(input = {}) {
       setOcrState({ busy: false, phase: 'idle', sourceText: '', translatedText: '', sourceLang: '', targetLang: '', directionLabel: '', error: '' });
       return { ok: true };
     }
+    case 'lyrics-lang': {
+      const nextLang = LYRICS_LANGUAGES.includes(input.lang) ? input.lang : 'bilingual';
+      updateSettings({ lyricsLang: nextLang });
+      return { ok: true, language: nextLang, lyrics: currentLyrics() };
+    }
+    case 'lyrics-refresh': {
+      if (demoMode) {
+        demoLyricsState = demoLyrics(settings.lyricsLang);
+        broadcastWidgetState();
+        return { ok: true, lyrics: currentLyrics() };
+      }
+      if (!lyricsService) return { ok: false };
+      const m = currentMedia();
+      if (m.active && m.title) {
+        lyricsService.cache.delete(`${m.title}||${m.artist || ''}`);
+        lyricsService.current.trackKey = '';
+        await lyricsService.syncForMedia(m, settings.lyricsLang);
+      }
+      return { ok: true, lyrics: currentLyrics() };
+    }
     default:
       throw new Error(t('未知娱乐操作'));
   }
@@ -1770,6 +1812,8 @@ async function startControl() {
         reply(200, JSON.stringify({
           ...snapshot, weather: currentWeather(), fun: currentFun(), vitals: currentVitals(), media: currentMedia(),
           typing: currentTyping(), clipboardCount: currentClipboard().length, ocrAvailable: process.platform === 'win32',
+          beat: beatService ? beatService.snapshot() : { mode: 'idle', bpm: 0 },
+          lyricsStatus: currentLyrics().status,
           codexMcp: currentCodexMcp(),
           agentActivity, sleeping: isSleeping(), wandering: currentWandering(), laser: currentLaser(), visible: widget.isVisible(), demo: demoMode,
           version: app.getVersion(), activeCharacterId: character.activeCharacterId, characterName: character.characterName,
@@ -1870,10 +1914,31 @@ else {
           }
         },
       });
+      beatService = new BeatDetectorService({
+        isEnabled: () => !quitting && settings.musicSync !== false,
+        onBeat: beat => {
+          if (!quitting && widget && !widget.isDestroyed() && widget.isVisible() && settings.musicSync !== false) {
+            widget.webContents.send('beat', beat);
+          }
+        },
+      });
+      lyricsService = new LyricsService({
+        translateService,
+        onUpdate: () => {
+          if (!quitting && widget && !widget.isDestroyed()) broadcastWidgetState();
+        },
+      });
       mediaService = new MediaService({
         intervalMs: 2200,
         isEnabled: () => !quitting && settings.musicSync !== false,
-        onUpdate: () => {
+        onUpdate: m => {
+          const isPlaying = settings.musicSync !== false && m?.status === 'playing';
+          beatService?.setActive(isPlaying);
+          void lyricsService?.syncForMedia(settings.musicSync !== false ? m : { active: false }, settings.lyricsLang);
+          if (settings.autoLyricsBubble === true && isPlaying && !wasMusicPlaying && !quitting) {
+            sendFunEvent({ kind: 'music-started', switchPage: 'lyrics' });
+          }
+          wasMusicPlaying = isPlaying;
           if (!quitting && widget && !widget.isDestroyed()) broadcastWidgetState();
         },
       });
@@ -2057,6 +2122,7 @@ app.on('before-quit', event => {
   funEngine?.close();
   vitalsMonitor?.close();
   mediaService?.close();
+  beatService?.close();
   clipboardManager?.close();
   typingService?.close();
   ocrService?.close();

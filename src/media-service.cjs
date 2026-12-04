@@ -35,6 +35,29 @@ function Read-MediaState {
   $pb = $session.GetPlaybackInfo()
   $status = if ($null -ne $pb) { "$($pb.PlaybackStatus)".ToLower() } else { 'stopped' }
   $controls = if ($null -ne $pb) { $pb.Controls } else { $null }
+  $rate = 1.0
+  try {
+    if ($null -ne $pb -and $null -ne $pb.PlaybackRate -and [double]$pb.PlaybackRate -gt 0) {
+      $rate = [double]$pb.PlaybackRate
+    }
+  } catch {}
+  $posMs = 0
+  $startMs = 0
+  $endMs = 0
+  $updatedUtcMs = 0
+  $hasTimeline = $false
+  try {
+    $tl = $session.GetTimelineProperties()
+    if ($null -ne $tl) {
+      $posMs = [Math]::Max(0, [long][Math]::Round($tl.Position.TotalMilliseconds))
+      $startMs = [Math]::Max(0, [long][Math]::Round($tl.StartTime.TotalMilliseconds))
+      $endMs = [Math]::Max(0, [long][Math]::Round($tl.EndTime.TotalMilliseconds))
+      if ($tl.LastUpdatedTime.Year -gt 1970) {
+        $updatedUtcMs = [long]$tl.LastUpdatedTime.ToUnixTimeMilliseconds()
+      }
+      if ($endMs -gt 0 -or $posMs -gt 0) { $hasTimeline = $true }
+    }
+  } catch {}
   $props = $null
   try {
     $props = Await-WinRt ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
@@ -47,6 +70,12 @@ function Read-MediaState {
     artist = if ($null -ne $props -and $null -ne $props.Artist) { "$($props.Artist)" } else { '' }
     album = if ($null -ne $props -and $null -ne $props.AlbumTitle) { "$($props.AlbumTitle)" } else { '' }
     appId = if ($null -ne $session.SourceAppUserModelId) { "$($session.SourceAppUserModelId)" } else { '' }
+    positionMs = $posMs
+    startMs = $startMs
+    durationMs = $endMs
+    lastUpdatedUtcMs = $updatedUtcMs
+    playbackRate = $rate
+    hasTimeline = $hasTimeline
     canToggle = if ($null -ne $controls) { [bool]($controls.IsPlayPauseToggleEnabled -or $controls.IsPlayEnabled -or $controls.IsPauseEnabled) } else { $true }
     canNext = if ($null -ne $controls) { [bool]$controls.IsNextEnabled } else { $true }
     canPrevious = if ($null -ne $controls) { [bool]$controls.IsPreviousEnabled } else { $true }
@@ -126,7 +155,11 @@ function normalizeStatus(raw) {
 
 function parseMediaPayload(raw) {
   if (!raw || typeof raw !== 'object') {
-    return { available: false, active: false, status: 'stopped', title: '', artist: '', album: '', appId: '', appName: '', canToggle: false, canNext: false, canPrevious: false };
+    return {
+      available: false, active: false, status: 'stopped', title: '', artist: '', album: '', appId: '', appName: '',
+      positionMs: 0, startMs: 0, durationMs: 0, lastUpdatedUtcMs: 0, playbackRate: 1, hasTimeline: false, sampledAtMs: Date.now(),
+      canToggle: false, canNext: false, canPrevious: false,
+    };
   }
   const status = normalizeStatus(raw.status);
   const title = typeof raw.title === 'string' ? raw.title.trim().slice(0, 120) : '';
@@ -134,6 +167,12 @@ function parseMediaPayload(raw) {
   const album = typeof raw.album === 'string' ? raw.album.trim().slice(0, 100) : '';
   const appId = typeof raw.appId === 'string' ? raw.appId.trim().slice(0, 160) : '';
   const active = Boolean((status === 'playing' || status === 'paused') && (title || artist || appId));
+  const positionMs = active && Number.isFinite(Number(raw.positionMs)) && Number(raw.positionMs) >= 0 ? Math.round(Number(raw.positionMs)) : 0;
+  const startMs = active && Number.isFinite(Number(raw.startMs)) && Number(raw.startMs) >= 0 ? Math.round(Number(raw.startMs)) : 0;
+  const durationMs = active && Number.isFinite(Number(raw.durationMs)) && Number(raw.durationMs) >= 0 ? Math.round(Number(raw.durationMs)) : 0;
+  const lastUpdatedUtcMs = active && Number.isFinite(Number(raw.lastUpdatedUtcMs)) && Number(raw.lastUpdatedUtcMs) > 0 ? Math.round(Number(raw.lastUpdatedUtcMs)) : 0;
+  const playbackRate = active && Number.isFinite(Number(raw.playbackRate)) && Number(raw.playbackRate) > 0 && Number(raw.playbackRate) <= 4 ? Number(raw.playbackRate) : 1;
+  const hasTimeline = active && (raw.hasTimeline === true || durationMs > 0 || positionMs > 0);
   return {
     available: raw.available !== false,
     active,
@@ -143,6 +182,13 @@ function parseMediaPayload(raw) {
     album: active ? album : '',
     appId: active ? appId : '',
     appName: active ? formatAppName(appId) : '',
+    positionMs,
+    startMs,
+    durationMs,
+    lastUpdatedUtcMs,
+    playbackRate,
+    hasTimeline,
+    sampledAtMs: Date.now(),
     canToggle: raw.canToggle !== false,
     canNext: raw.canNext !== false,
     canPrevious: raw.canPrevious !== false,
@@ -150,11 +196,24 @@ function parseMediaPayload(raw) {
   };
 }
 
+function projectMediaPositionMs(media, nowMs = Date.now()) {
+  if (!media || !media.active || !media.hasTimeline) return null;
+  let pos = Math.max(0, Number(media.positionMs) || 0);
+  if (media.status === 'playing') {
+    const anchor = media.lastUpdatedUtcMs > 0 ? media.lastUpdatedUtcMs : (media.sampledAtMs || nowMs);
+    const delta = Math.max(0, Math.min(300_000, nowMs - anchor));
+    pos += delta * (Number(media.playbackRate) || 1);
+  }
+  if (media.durationMs > 0) pos = Math.min(media.durationMs, pos);
+  return Math.round(pos);
+}
+
 function mediaSignature(m) {
-  return JSON.stringify([m.available, m.active, m.status, m.title, m.artist, m.appName, m.canToggle, m.canNext, m.canPrevious]);
+  return JSON.stringify([m.available, m.active, m.status, m.title, m.artist, m.appName, m.durationMs, m.playbackRate, m.hasTimeline, m.canToggle, m.canNext, m.canPrevious]);
 }
 
 function demoMedia() {
+  const now = Date.now();
   return {
     available: true,
     active: true,
@@ -164,6 +223,14 @@ function demoMedia() {
     album: 'Midnight Commits',
     appId: 'Spotify.exe',
     appName: 'Spotify',
+    positionMs: 14_500,
+    startMs: 0,
+    durationMs: 196_000,
+    lastUpdatedUtcMs: now,
+    playbackRate: 1,
+    hasTimeline: true,
+    sampledAtMs: now,
+    trackGeneration: 1,
     canToggle: true,
     canNext: true,
     canPrevious: true,
@@ -194,7 +261,11 @@ class MediaService {
     this.timer = null;
     this.closed = false;
     this.restarts = 0;
+    this.trackGeneration = 0;
+    this.lastTrackKey = '';
+    this.zeroFreshStuckCount = 0;
     this.current = parseMediaPayload({ available: platform === 'win32', active: false, status: 'stopped' });
+    this.current.trackGeneration = 0;
     this.lastSig = mediaSignature(this.current);
   }
 
@@ -270,9 +341,37 @@ class MediaService {
 
   _apply(parsed) {
     const next = parseMediaPayload(parsed);
+    const prev = this.current;
+    const trackKey = next.active ? `${next.title}||${next.artist}||${next.album}` : '';
+    const trackChanged = trackKey !== this.lastTrackKey;
+    if (trackChanged) {
+      this.lastTrackKey = trackKey;
+      this.trackGeneration += 1;
+      this.zeroFreshStuckCount = 0;
+    }
+    // Detect broken player clocks that repeatedly report fresh timestamps at position 0 while playing
+    if (next.active && next.status === 'playing' && next.hasTimeline && next.positionMs === 0 &&
+        prev.active && prev.status === 'playing' && !trackChanged &&
+        next.lastUpdatedUtcMs > 0 && next.lastUpdatedUtcMs !== prev.lastUpdatedUtcMs) {
+      this.zeroFreshStuckCount += 1;
+    } else if (next.positionMs > 0) {
+      this.zeroFreshStuckCount = 0;
+    }
+    if (this.zeroFreshStuckCount >= 3) {
+      next.hasTimeline = false;
+    }
+    next.trackGeneration = this.trackGeneration;
+
     const sig = mediaSignature(next);
+    const now = Date.now();
+    const prevProjected = projectMediaPositionMs(prev, now);
+    const nextProjected = projectMediaPositionMs(next, now);
+    const timelineJumped = prevProjected !== null && nextProjected !== null && Math.abs(nextProjected - prevProjected) >= 1600;
+    const anchorUpdated = next.lastUpdatedUtcMs > 0 && next.lastUpdatedUtcMs !== prev.lastUpdatedUtcMs &&
+      (next.positionMs !== prev.positionMs || next.status !== prev.status);
+
     this.current = next;
-    if (sig !== this.lastSig) {
+    if (sig !== this.lastSig || trackChanged || timelineJumped || anchorUpdated) {
       this.lastSig = sig;
       this.onUpdate(this.snapshot());
     }
@@ -343,5 +442,6 @@ module.exports = {
   MEDIA_WORKER_SCRIPT,
   formatAppName,
   parseMediaPayload,
+  projectMediaPositionMs,
   demoMedia,
 };

@@ -5,7 +5,7 @@ const locale = () => i18n?.getLocale() || 'zh-CN';
 const $ = id => document.getElementById(id);
 const mirrorFlip = window.MaidMirrorFlip?.create({ image: $('maid-image') });
 let current, mode = 'weather', hideTimer, noticeTimer, phraseIndex = -1, lastTurnTimestamp, initializedTurn = false;
-const modes = ['weather','desk','tools','fun','pomodoro','conversation','today','week','lastTurn','phrase','chat'];
+const modes = ['weather','desk','lyrics','tools','fun','pomodoro','conversation','today','week','lastTurn','phrase','chat'];
 let activeFunTab = 'fortune';
 let activeDeskTab = 'vitals';
 let activeToolsTab = 'clipboard';
@@ -221,7 +221,7 @@ function defaultBubblePage(settings = current?.settings || {}) {
   return visible.includes(selected) ? selected : visible[0];
 }
 function bubblePageName(id) {
-  return t(({weather:'时间与天气',desk:'小助手',tools:'效率工具',fun:'游乐场',pomodoro:'番茄钟',conversation:'对话状态',today:'今日',week:'本周',lastTurn:'用量',phrase:'女仆',chat:'桌宠聊天'})[id] || '内容');
+  return t(({weather:'时间与天气',desk:'小助手',lyrics:'歌词演唱',tools:'效率工具',fun:'游乐场',pomodoro:'番茄钟',conversation:'对话状态',today:'今日',week:'本周',lastTurn:'用量',phrase:'女仆',chat:'桌宠聊天'})[id] || '内容');
 }
 function updatePageNavigation() {
   const visible = visibleBubblePages(), index = visible.indexOf(mode), disabled = visible.length < 2;
@@ -254,6 +254,7 @@ function setMode(value, persist = true) {
   updatePageNavigation();
   if (mode === 'weather') renderClock();
   if (mode === 'desk') renderDesk(current);
+  if (mode === 'lyrics') renderLyrics(current, true);
   if (mode === 'tools') renderTools(current);
   if (mode === 'fun') renderFun(current?.fun);
   if (mode === 'pomodoro') renderPomodoro(current?.fun);
@@ -396,7 +397,7 @@ function reveal() {
   clearTimeout(hideTimer);
   const enabled = current?.settings.showBubble !== false;
   setBubbleVisible(enabled);
-  if (enabled && current?.settings.autoHideSeconds && !miniChat?.isExpanded && document.activeElement !== $('todo-input')) hideTimer = setTimeout(() => setBubbleVisible(false), current.settings.autoHideSeconds * 1000);
+  if (enabled && current?.settings.autoHideSeconds && !miniChat?.isExpanded && document.activeElement !== $('todo-input') && document.activeElement !== $('lyrics-lang')) hideTimer = setTimeout(() => setBubbleVisible(false), current.settings.autoHideSeconds * 1000);
 }
 function setBubbleVisible(visible) {
   if (!visible) miniChat?.setExpanded(false, false);
@@ -474,6 +475,7 @@ function render(value) {
     $('bubble').setAttribute('aria-label', t('Antigravity {page}气泡', {page:$('bubble-label').textContent}));
     if (mode === 'phrase') renderPhrase();
     renderDesk(value);
+    renderLyrics(value, true);
     renderTools(value);
     renderFun(value.fun);
     renderPomodoro(value.fun);
@@ -490,8 +492,8 @@ function render(value) {
   updatePageNavigation();
   preloadWalkSprites(value.walkUrls);
   preloadPounceSprite(value.pounceUrl);
+  preloadMusicSprite(value.musicUrl);
   const statePouncing = (value.laser?.active === true && value.laser?.phase === 'pouncing') || Date.now() < pounceActiveUntil;
-  if (!walkSpritePlaying && !pounceSpriteActive && !statePouncing && $('maid-image').src !== value.characterUrl) $('maid-image').src = value.characterUrl;
   $('maid-image').alt = value.characterName || t('桌面女仆形象');
   $('widget').classList.toggle('is-mirrored', value.settings.mirror);
   const activeWalkDir = (pounceSpriteActive || statePouncing) && (pounceDirection !== 0 || value.laser?.direction)
@@ -512,6 +514,7 @@ function render(value) {
   renderClock();
   renderWeather(weather);
   renderDesk(value);
+  renderLyrics(value);
   renderTools(value);
   renderFun(value.fun);
   renderPomodoro(value.fun);
@@ -581,7 +584,7 @@ for (const target of [$('character'), $('bubble')]) {
   let start, moved = false;
   target.addEventListener('pointerdown', e => { if(e.button !== 0 || start || e.target.closest('button,select,option,input,form')) return; start = {x:e.screenX,y:e.screenY,pointerId:e.pointerId,interaction:target.id === 'character' && pressInteraction()}; moved = false; target.setPointerCapture(e.pointerId); window.maid.drag('start'); });
   target.addEventListener('pointermove', e => { if(!start || start.pointerId !== e.pointerId) return; if(e.buttons === 0) { cancel(e); return; } if(Math.hypot(e.screenX-start.x,e.screenY-start.y)>4) { if(!moved) { if(start.interaction && interactionHeld) { $('widget').classList.add('drag-interaction'); for(const id of ['character','bubble-motion']) $(id).classList.add('interaction-pressed'); } clearBounceMotion(true); } moved=true; } if(moved) window.maid.drag('move'); });
-  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else if(mode === 'desk' || mode === 'tools' || mode === 'fun' || mode === 'pomodoro' || mode === 'chat') reveal(); else void doRefresh(); } else { handleCharacterPet(e); if(mode==='phrase') nextPhrase(); } } };
+  const finish = e => { if(!start || start.pointerId !== e.pointerId || e.button !== 0) return; const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); if(!moved) { if(target.id === 'bubble') { if(conversationVisible) void inspectConversation(); else if(mode === 'desk' || mode === 'lyrics' || mode === 'tools' || mode === 'fun' || mode === 'pomodoro' || mode === 'chat') reveal(); else void doRefresh(); } else { handleCharacterPet(e); if(mode==='phrase') nextPhrase(); } } };
   const cancel = e => { if(start && start.pointerId === e.pointerId) { const active=start; window.maid.drag('end'); start=null; if(active.interaction) releaseInteraction(); clearBounceMotion(); if(target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId); } };
   target.addEventListener('pointerup', finish);
   target.addEventListener('pointercancel', cancel);
@@ -918,10 +921,13 @@ let preloadedWalkKey = '';
 const preloadedWalkCache = [];
 let preloadedPounceUrl = '';
 let preloadedPounceImg = null;
+let preloadedMusicUrl = '';
+let preloadedMusicImg = null;
 let pounceSpriteActive = false;
 let pounceActiveUntil = 0;
 let pounceDirection = -1;
 let pounceEndTimer = null;
+let musicSpriteEligible = false;
 
 function preloadPounceSprite(url) {
   const next = typeof url === 'string' ? url : '';
@@ -933,6 +939,35 @@ function preloadPounceSprite(url) {
   img.decoding = 'async';
   img.src = next;
   preloadedPounceImg = img;
+}
+
+function preloadMusicSprite(url) {
+  const next = typeof url === 'string' ? url : '';
+  if (next === preloadedMusicUrl) return;
+  preloadedMusicUrl = next;
+  preloadedMusicImg = null;
+  if (!next) return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = next;
+  preloadedMusicImg = img;
+}
+
+function applyResolvedSprite(value = current) {
+  const img = $('maid-image');
+  if (!img || !value) return;
+  const laserPouncing = pounceSpriteActive || (value.laser?.active === true && value.laser?.phase === 'pouncing') || Date.now() < pounceActiveUntil;
+  let targetUrl = value.characterUrl || '';
+  if (laserPouncing && value.pounceUrl) {
+    targetUrl = value.pounceUrl;
+  } else if (walkSpritePlaying && Array.isArray(value.walkUrls) && value.walkUrls.length > 0) {
+    targetUrl = value.walkUrls[walkSpriteFrame % value.walkUrls.length];
+  } else if (musicSpriteEligible && value.musicUrl) {
+    targetUrl = value.musicUrl;
+  }
+  if (targetUrl && img.src !== targetUrl) {
+    img.src = targetUrl;
+  }
 }
 
 function stopWalkSpriteTimerOnly() {
@@ -988,12 +1023,7 @@ function triggerLaserPounce(direction, { withParticles = true } = {}) {
     $('character')?.classList.remove('laser-pounce');
     $('pounce-shockwave')?.classList.remove('is-bursting');
     $('widget').classList.remove('is-laser-pouncing');
-    if (current) {
-      if (current.characterUrl && $('maid-image').src !== current.characterUrl) {
-        $('maid-image').src = current.characterUrl;
-      }
-      renderCompanionPresenceState(current);
-    }
+    if (current) renderCompanionPresenceState(current);
   }, 1070);
 }
 
@@ -1024,19 +1054,17 @@ function syncWalkSpriteAnimation(value, movingOnFoot, sprinting = false) {
       walkSpritePlaying = true;
       walkSpriteSpeedMs = frameMs;
       walkSpriteFrame = walkSpriteFrame % walkUrls.length;
-      if ($('maid-image').src !== walkUrls[walkSpriteFrame]) $('maid-image').src = walkUrls[walkSpriteFrame];
+      applyResolvedSprite(value);
       walkSpriteTimer = setInterval(() => {
         const activeUrls = Array.isArray(current?.walkUrls) ? current.walkUrls.filter(Boolean) : [];
         if (document.hidden || !walkSpritePlaying || !activeUrls.length) return;
         walkSpriteFrame = (walkSpriteFrame + 1) % activeUrls.length;
-        $('maid-image').src = activeUrls[walkSpriteFrame];
+        applyResolvedSprite(current);
       }, frameMs);
     }
   } else if (walkSpritePlaying) {
     stopWalkSpriteTimerOnly();
-    if (!pounceSpriteActive && value?.characterUrl && $('maid-image').src !== value.characterUrl) {
-      $('maid-image').src = value.characterUrl;
-    }
+    applyResolvedSprite(value);
   }
 }
 
@@ -1062,14 +1090,164 @@ function syncWanderPawTrail(active, fast = false) {
   }
 }
 
+const reducedMotionQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+const beatState = {
+  active: false,
+  bpm: 112,
+  confidence: 0,
+  energy: 0,
+  kick: 0,
+  silent: true,
+  lastPacketAt: 0,
+  phase: 0,
+  phaseInitialized: false,
+  smoothAmp: 0,
+  lastFrameAt: 0,
+  rafId: null,
+  lastNoteAt: 0,
+};
+
+function resetBeatStage() {
+  const stage = $('beat-stage');
+  if (!stage) return;
+  stage.style.setProperty('--beat-y', '0px');
+  stage.style.setProperty('--beat-rot', '0deg');
+  stage.style.setProperty('--beat-sx', '1');
+  stage.style.setProperty('--beat-sy', '1');
+}
+
+function updateLyricsBpmBadge() {
+  const badge = $('lyrics-bpm');
+  if (!badge) return;
+  const fresh = Date.now() - beatState.lastPacketAt < 3500;
+  const show = beatState.active && fresh && !beatState.silent && beatState.confidence >= 0.2 && beatState.bpm >= 60 && beatState.bpm <= 190;
+  badge.hidden = !show;
+  if (show) {
+    const label = `${Math.round(beatState.bpm)} BPM`;
+    if (badge.textContent !== label) badge.textContent = label;
+  }
+}
+
+function handleBeatPacket(packet) {
+  if (!packet || typeof packet !== 'object') return;
+  const now = Date.now();
+  const nextBpm = Number(packet.bpm);
+  if (Number.isFinite(nextBpm) && nextBpm >= 60 && nextBpm <= 190) {
+    beatState.bpm = nextBpm;
+  }
+  const conf = Number(packet.confidence);
+  beatState.confidence = Number.isFinite(conf) ? Math.max(0, Math.min(1, conf)) : 0;
+  const energy = Number(packet.energy);
+  beatState.energy = Number.isFinite(energy) ? Math.max(0, Math.min(1, energy)) : 0;
+  beatState.silent = packet.silent === true;
+  beatState.lastPacketAt = now;
+
+  const beatPos = Number(packet.beat);
+  if (Number.isFinite(beatPos)) {
+    if (!beatState.phaseInitialized || Math.abs(beatPos - beatState.phase) > 2.5) {
+      beatState.phase = beatPos;
+      beatState.phaseInitialized = true;
+    } else {
+      beatState.phase += (beatPos - beatState.phase) * 0.28;
+    }
+  }
+
+  if (packet.hit && !beatState.silent) {
+    const onset = Number(packet.onset);
+    const strength = Number.isFinite(onset) ? Math.max(0.25, Math.min(1, onset)) : 0.6;
+    beatState.kick = Math.max(beatState.kick, strength);
+    if (beatState.active && !document.hidden && !reducedMotionQuery?.matches && now - beatState.lastNoteAt > 720) {
+      beatState.lastNoteAt = now;
+      const mirrored = $('widget').classList.contains('is-mirrored');
+      spawnParticles('notes', { x: mirrored ? 136 : 244, y: 274 });
+    }
+  }
+  updateLyricsBpmBadge();
+}
+
+function tickBeatFrame(nowMs) {
+  beatState.rafId = null;
+  if (!beatState.active || document.hidden || reducedMotionQuery?.matches) {
+    resetBeatStage();
+    return;
+  }
+  const dt = beatState.lastFrameAt ? Math.min(0.08, Math.max(0.004, (nowMs - beatState.lastFrameAt) / 1000)) : 0.016;
+  beatState.lastFrameAt = nowMs;
+
+  beatState.phase += dt * (beatState.bpm / 60);
+  beatState.kick *= Math.exp(-dt * 9.5);
+
+  const wallNow = Date.now();
+  const hasLiveAudio = wallNow - beatState.lastPacketAt < 2600;
+  let targetAmp = 0.55;
+  if (hasLiveAudio) {
+    if (beatState.silent) {
+      targetAmp = 0;
+      beatState.kick *= 0.72;
+    } else {
+      const energyBoost = Math.min(1, Math.sqrt(beatState.energy) * 1.15);
+      const confBoost = 0.38 + beatState.confidence * 0.62;
+      targetAmp = Math.max(0.22, Math.min(1, energyBoost * confBoost));
+    }
+  }
+  beatState.smoothAmp += (targetAmp - beatState.smoothAmp) * Math.min(1, dt * (targetAmp < beatState.smoothAmp ? 5.5 : 9.0));
+
+  const stage = $('beat-stage');
+  if (stage) {
+    const amp = beatState.smoothAmp;
+    const kick = beatState.kick;
+    // Left-right pendulum crosses once per beat (2 beats per full cycle), while vertical bounce hits every beat!
+    const swayWave = Math.sin(beatState.phase * Math.PI);
+    const bounceWave = Math.pow(Math.abs(Math.sin(beatState.phase * Math.PI)), 1.35);
+    const rotDeg = swayWave * (3.6 * amp + 1.1 * kick);
+    const liftPx = -(bounceWave * 5.2 * amp + kick * 5.8);
+    const squash = kick * 0.042 + bounceWave * 0.016 * amp;
+    const sx = 1 - squash * 0.55;
+    const sy = 1 + squash;
+
+    stage.style.setProperty('--beat-y', `${liftPx.toFixed(2)}px`);
+    stage.style.setProperty('--beat-rot', `${rotDeg.toFixed(2)}deg`);
+    stage.style.setProperty('--beat-sx', sx.toFixed(4));
+    stage.style.setProperty('--beat-sy', sy.toFixed(4));
+  }
+  updateLyricsBpmBadge();
+  beatState.rafId = requestAnimationFrame(tickBeatFrame);
+}
+
+function syncBeatMotionLoop(active) {
+  const shouldRun = Boolean(active) && !reducedMotionQuery?.matches;
+  beatState.active = shouldRun;
+  if (shouldRun) {
+    if (!beatState.rafId) {
+      beatState.lastFrameAt = 0;
+      beatState.rafId = requestAnimationFrame(tickBeatFrame);
+    }
+  } else {
+    if (beatState.rafId) {
+      cancelAnimationFrame(beatState.rafId);
+      beatState.rafId = null;
+    }
+    beatState.smoothAmp = 0;
+    beatState.kick = 0;
+    beatState.phaseInitialized = false;
+    resetBeatStage();
+  }
+  updateLyricsBpmBadge();
+}
+
 let musicNoteTimer = null;
 function syncMusicNoteParticles(active) {
   if (active && !musicNoteTimer) {
     musicNoteTimer = setInterval(() => {
       if (document.hidden || current?.settings?.musicSync === false || current?.media?.status !== 'playing') return;
+      const now = Date.now();
+      // If live beat onsets are already spawning notes, don't double-spawn
+      if (now - beatState.lastNoteAt < 1200) return;
+      if (now - beatState.lastPacketAt < 2600 && beatState.silent) return;
+      beatState.lastNoteAt = now;
       const mirrored = $('widget').classList.contains('is-mirrored');
       spawnParticles('notes', { x: mirrored ? 136 : 244, y: 274 });
-    }, 1450);
+    }, 1750);
   } else if (!active && musicNoteTimer) {
     clearInterval(musicNoteTimer);
     musicNoteTimer = null;
@@ -1125,14 +1303,12 @@ function renderCompanionPresenceState(value) {
     pounceSpriteActive = false;
     $('character')?.classList.remove('laser-pounce');
     $('pounce-shockwave')?.classList.remove('is-bursting');
-    if (value?.characterUrl && $('maid-image').src !== value.characterUrl) {
-      $('maid-image').src = value.characterUrl;
-    }
   }
   const laserChasing = laserActive && value?.laser?.phase === 'chasing' && !laserPouncing;
   const laserWatching = laserActive && value?.laser?.phase === 'watching' && !laserPouncing;
   const movingOnFoot = !laserPouncing && (laserChasing || (value?.wandering?.active === true && !sleeping));
   const musicDancing = value?.settings?.musicSync !== false && value?.media?.status === 'playing' && !sleeping && !laserActive && !laserPouncing && !movingOnFoot;
+  musicSpriteEligible = musicDancing;
   const typingKpm = value?.settings?.typingRhythm !== false ? (Number(value?.typing?.kpm) || 0) : 0;
   const typingLevel = value?.typing?.level || 'idle';
   const typingRhythm = typingKpm >= 25 && !sleeping && !laserActive && !laserPouncing && !movingOnFoot && !musicDancing;
@@ -1146,6 +1322,8 @@ function renderCompanionPresenceState(value) {
   $('widget').classList.toggle('is-typing-fast', typingRhythm && typingLevel === 'fast');
   $('widget').classList.toggle('is-typing-blazing', typingRhythm && typingLevel === 'blazing');
   syncWalkSpriteAnimation(value, movingOnFoot, laserChasing);
+  applyResolvedSprite(value);
+  syncBeatMotionLoop(musicDancing);
   syncWanderPawTrail(movingOnFoot, laserChasing);
   syncMusicNoteParticles(musicDancing);
   const badge = $('maid-status-badge');
@@ -1493,15 +1671,327 @@ $('weather-ambient-pill')?.addEventListener('click', event => {
 });
 $('weather-media-pill')?.addEventListener('click', event => {
   event.stopPropagation();
-  if (visibleBubblePages().includes('desk')) { setMode('desk'); selectDeskTab('media'); }
+  if (visibleBubblePages().includes('lyrics')) {
+    setMode('lyrics');
+  } else if (visibleBubblePages().includes('desk')) {
+    setMode('desk');
+    selectDeskTab('media');
+  }
 });
-for (const [id, cmd] of [['media-prev', 'previous'], ['media-toggle', 'toggle'], ['media-next', 'next']]) {
+$('media-open-lyrics')?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (visibleBubblePages().includes('lyrics')) setMode('lyrics');
+  else showNotice(t('歌词演唱页已隐藏，可在设置中开启'));
+});
+for (const [id, cmd] of [['media-prev', 'previous'], ['media-toggle', 'toggle'], ['media-next', 'next'], ['lyrics-prev-track', 'previous'], ['lyrics-toggle-play', 'toggle'], ['lyrics-next-track', 'next']]) {
   $(id)?.addEventListener('click', async event => {
     event.stopPropagation();
     await window.maid.funAction?.({ mode: 'media', command: cmd });
     reveal();
   });
 }
+
+const lyricsAnchor = {
+  trackKey: '',
+  trackGeneration: 0,
+  status: 'stopped',
+  positionMs: 0,
+  anchorWallMs: 0,
+  playbackRate: 1,
+  hasTimeline: false,
+  durationMs: 0,
+};
+const lyricsManualSync = {
+  trackKey: '',
+  basePosMs: 0,
+  baseWallMs: 0,
+  pausedPosMs: 0,
+  activePlainIdx: -1,
+};
+let lyricsRenderedKey = '';
+let lyricsActiveIdx = -99;
+let lyricsPlainListKey = '';
+
+function binarySearchLyricIndex(rows, posMs) {
+  if (!Array.isArray(rows) || !rows.length || !Number.isFinite(posMs) || posMs < 0) return -1;
+  const target = posMs + 140;
+  let lo = 0;
+  let hi = rows.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const tMs = Number(rows[mid].timeMs);
+    if (tMs >= 0 && tMs <= target) {
+      ans = mid;
+      lo = mid + 1;
+    } else if (tMs < 0) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return ans;
+}
+
+function getLyricLineDisplay(lyrics, row) {
+  if (!row) return { main: '', sub: '' };
+  const lang = lyrics?.language || 'bilingual';
+  const primary = lyrics?.primaryLang || 'en';
+  const tr = lyrics?.translations || {};
+  const orig = row.original || '';
+  if (lang === 'original') return { main: orig, sub: '' };
+  if (lang === 'bilingual') {
+    const secKey = primary === 'zh-CN' ? 'en' : 'zh-CN';
+    const sub = tr[secKey]?.[row.id] || '';
+    return { main: orig, sub: sub && sub !== orig ? sub : '' };
+  }
+  if (lang === 'romaji') {
+    const roma = tr.romaji?.[row.id] || '';
+    return roma ? { main: roma, sub: orig } : { main: orig, sub: '' };
+  }
+  const translated = tr[lang]?.[row.id] || '';
+  if (translated) {
+    return { main: translated, sub: translated !== orig ? orig : '' };
+  }
+  return { main: orig, sub: '' };
+}
+
+function syncLyricsAnchor(value) {
+  const media = value?.media || {};
+  const trackKey = media.active && media.title ? `${media.title}||${media.artist || ''}` : '';
+  const trackChanged = trackKey !== lyricsAnchor.trackKey || (Number(media.trackGeneration) || 0) !== lyricsAnchor.trackGeneration;
+  if (trackChanged) {
+    lyricsManualSync.trackKey = trackKey;
+    lyricsManualSync.basePosMs = 0;
+    lyricsManualSync.baseWallMs = 0;
+    lyricsManualSync.pausedPosMs = 0;
+    lyricsManualSync.activePlainIdx = -1;
+  } else if (lyricsManualSync.baseWallMs > 0) {
+    const wasPlaying = lyricsAnchor.status === 'playing';
+    const nowPlaying = media.status === 'playing';
+    if (wasPlaying && !nowPlaying) {
+      lyricsManualSync.pausedPosMs = lyricsManualSync.basePosMs + Math.max(0, Date.now() - lyricsManualSync.baseWallMs);
+    } else if (!wasPlaying && nowPlaying) {
+      lyricsManualSync.basePosMs = lyricsManualSync.pausedPosMs;
+      lyricsManualSync.baseWallMs = Date.now();
+    }
+  }
+
+  const now = Date.now();
+  const hasTimeline = media.hasTimeline === true;
+  const lastUpdated = Number(media.lastUpdatedUtcMs) || 0;
+  const wallAnchor = lastUpdated > 0 && Math.abs(now - lastUpdated) < 60 * 60 * 1000 ? lastUpdated : now;
+  lyricsAnchor.trackKey = trackKey;
+  lyricsAnchor.trackGeneration = Number(media.trackGeneration) || 0;
+  lyricsAnchor.status = media.status || 'stopped';
+  lyricsAnchor.positionMs = Math.max(0, Number(media.positionMs) || 0);
+  lyricsAnchor.anchorWallMs = wallAnchor;
+  lyricsAnchor.playbackRate = Number(media.playbackRate) > 0 ? Number(media.playbackRate) : 1;
+  lyricsAnchor.hasTimeline = hasTimeline;
+  lyricsAnchor.durationMs = Math.max(0, Number(media.durationMs) || 0);
+}
+
+function projectLyricsPositionMs(now = Date.now()) {
+  if (lyricsAnchor.hasTimeline) {
+    let pos = lyricsAnchor.positionMs;
+    if (lyricsAnchor.status === 'playing' && lyricsAnchor.anchorWallMs > 0) {
+      pos += Math.max(0, now - lyricsAnchor.anchorWallMs) * lyricsAnchor.playbackRate;
+    }
+    if (lyricsAnchor.durationMs > 0) pos = Math.min(lyricsAnchor.durationMs, pos);
+    return Math.max(0, pos);
+  }
+  if (lyricsManualSync.trackKey === lyricsAnchor.trackKey && lyricsManualSync.baseWallMs > 0) {
+    if (lyricsAnchor.status === 'playing') {
+      return Math.max(0, lyricsManualSync.basePosMs + Math.max(0, now - lyricsManualSync.baseWallMs));
+    }
+    return Math.max(0, lyricsManualSync.pausedPosMs);
+  }
+  return -1;
+}
+
+function renderLyricsPlainList(lyrics, rows, canManualSync) {
+  const listEl = $('lyrics-plain-list');
+  if (!listEl) return;
+  const trKey = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
+  const listKey = `${lyrics.trackKey}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${lyricsManualSync.activePlainIdx}`;
+  if (listKey === lyricsPlainListKey) return;
+  lyricsPlainListKey = listKey;
+  listEl.replaceChildren();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const disp = getLyricLineDisplay(lyrics, row);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lyrics-plain-row' + (lyricsManualSync.activePlainIdx === i ? ' is-active' : '');
+    btn.textContent = disp.sub ? `${disp.main} · ${disp.sub}` : disp.main;
+    btn.title = canManualSync ? t('点击从这句开始同步演唱') : disp.main;
+    btn.addEventListener('click', event => {
+      event.stopPropagation();
+      if (canManualSync && row.timeMs >= 0) {
+        lyricsManualSync.trackKey = lyricsAnchor.trackKey;
+        lyricsManualSync.basePosMs = row.timeMs;
+        lyricsManualSync.pausedPosMs = row.timeMs;
+        lyricsManualSync.baseWallMs = Date.now();
+        lyricsActiveIdx = -99;
+        updateSingingLyricsFrame(current, true);
+      } else {
+        lyricsManualSync.activePlainIdx = i;
+        lyricsPlainListKey = '';
+        renderLyricsPlainList(lyrics, rows, canManualSync);
+      }
+      reveal();
+    });
+    listEl.append(btn);
+  }
+}
+
+function updateSingingLyricsFrame(value = current, force = false) {
+  if (!value || mode !== 'lyrics') return;
+  const enabled = value?.settings?.musicSync !== false;
+  const media = value?.media || {};
+  const lyrics = value?.lyrics || {};
+  const active = enabled && media.active === true;
+  const rows = Array.isArray(lyrics.rows) ? lyrics.rows : [];
+
+  const emptyEl = $('lyrics-empty');
+  const prevEl = $('lyrics-prev');
+  const cardEl = $('lyrics-active-card');
+  const mainEl = $('lyrics-main');
+  const subEl = $('lyrics-sub');
+  const nextEl = $('lyrics-next');
+  const plainEl = $('lyrics-plain-list');
+  const statusEl = $('lyrics-status-pill');
+  if (!emptyEl || !cardEl || !plainEl) return;
+
+  const setEmpty = (msg, statusMsg) => {
+    emptyEl.textContent = msg;
+    emptyEl.hidden = false;
+    prevEl.hidden = true;
+    cardEl.hidden = true;
+    nextEl.hidden = true;
+    plainEl.hidden = true;
+    if (statusEl) statusEl.textContent = statusMsg || '';
+  };
+
+  if (!enabled) {
+    setEmpty(t('可在「设置 → 交互与声音」开启系统音乐联动'), t('音乐联动已关闭'));
+    return;
+  }
+  if (!active) {
+    setEmpty(t('放首歌，星喵会戴上耳机跟着节拍把歌词唱出来喵～'), '');
+    return;
+  }
+  if (lyrics.status === 'loading') {
+    setEmpty(t('🎵 正在获取「{title}」的同步歌词…', { title: media.title || '' }), t('🔍 搜索同步歌词…'));
+    return;
+  }
+  if (lyrics.status === 'not-found' || !rows.length) {
+    setEmpty(t('暂未找到这首歌的同步歌词，但星喵依然跟着节拍晃动喵～ 🎵'), t('暂无同步歌词'));
+    return;
+  }
+
+  let statusMsg = '';
+  if (lyrics.translating) statusMsg = t('🌐 正在翻译歌词…');
+  else if (lyrics.language === 'romaji' && !lyrics.hasRomaji) statusMsg = t('该曲暂无罗马音，显示原词');
+
+  const posMs = lyrics.synced ? projectLyricsPositionMs() : -1;
+  if (!lyrics.synced || posMs < 0) {
+    emptyEl.hidden = true;
+    prevEl.hidden = true;
+    cardEl.hidden = true;
+    nextEl.hidden = true;
+    plainEl.hidden = false;
+    if (statusEl) {
+      statusEl.textContent = statusMsg || (lyrics.synced ? t('点击任意行同步进度') : t('纯文本歌词'));
+    }
+    renderLyricsPlainList(lyrics, rows, lyrics.synced === true);
+    return;
+  }
+
+  emptyEl.hidden = true;
+  plainEl.hidden = true;
+  cardEl.hidden = false;
+  if (statusEl) statusEl.textContent = statusMsg || t('🎤 跟随节拍演唱中');
+
+  const idx = binarySearchLyricIndex(rows, posMs);
+  const trSig = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
+  const renderKey = `${lyrics.trackKey}|${lyrics.language}|${lyrics.translating}|${trSig}`;
+  if (!force && idx === lyricsActiveIdx && renderKey === lyricsRenderedKey) return;
+
+  const lineChanged = idx !== lyricsActiveIdx;
+  lyricsActiveIdx = idx;
+  lyricsRenderedKey = renderKey;
+
+  if (idx < 0) {
+    prevEl.hidden = true;
+    mainEl.textContent = '♪ … ♪';
+    subEl.textContent = media.title || '';
+    subEl.hidden = !media.title;
+    const firstDisp = getLyricLineDisplay(lyrics, rows[0]);
+    nextEl.textContent = firstDisp.main;
+    nextEl.hidden = !firstDisp.main;
+  } else {
+    const prevDisp = idx > 0 ? getLyricLineDisplay(lyrics, rows[idx - 1]) : null;
+    const curDisp = getLyricLineDisplay(lyrics, rows[idx]);
+    const nextDisp = idx + 1 < rows.length ? getLyricLineDisplay(lyrics, rows[idx + 1]) : null;
+    prevEl.textContent = prevDisp ? prevDisp.main : '';
+    prevEl.hidden = !prevDisp?.main;
+    mainEl.textContent = curDisp.main;
+    subEl.textContent = curDisp.sub;
+    subEl.hidden = !curDisp.sub;
+    nextEl.textContent = nextDisp ? nextDisp.main : '';
+    nextEl.hidden = !nextDisp?.main;
+  }
+
+  if (lineChanged) {
+    cardEl.classList.remove('is-singing-pop');
+    void cardEl.offsetWidth;
+    cardEl.classList.add('is-singing-pop');
+  }
+}
+
+function renderLyrics(value, force = false) {
+  if (!value) return;
+  syncLyricsAnchor(value);
+  const enabled = value?.settings?.musicSync !== false;
+  const media = value?.media || {};
+  const lyrics = value?.lyrics || {};
+  const active = enabled && media.active === true;
+  const playing = active && media.status === 'playing';
+
+  if ($('lyrics-eq')) $('lyrics-eq').classList.toggle('is-playing', playing);
+  if ($('lyrics-track')) {
+    const label = active
+      ? ([media.title, media.artist].filter(Boolean).join(' - ') || media.appName || t('播放中'))
+      : t('等待播放音乐…');
+    $('lyrics-track').textContent = label;
+    $('lyrics-track').title = label;
+  }
+  const langSelect = $('lyrics-lang');
+  const desiredLang = value?.settings?.lyricsLang || lyrics.language || 'bilingual';
+  if (langSelect && document.activeElement !== langSelect && langSelect.value !== desiredLang) {
+    langSelect.value = desiredLang;
+  }
+  if ($('lyrics-toggle-play')) {
+    $('lyrics-toggle-play').textContent = playing ? '⏸' : '▶';
+    $('lyrics-toggle-play').disabled = !active || media.canToggle === false;
+  }
+  if ($('lyrics-prev-track')) $('lyrics-prev-track').disabled = !active || media.canPrevious === false;
+  if ($('lyrics-next-track')) $('lyrics-next-track').disabled = !active || media.canNext === false;
+
+  updateLyricsBpmBadge();
+  updateSingingLyricsFrame(value, force);
+}
+
+$('lyrics-lang')?.addEventListener('click', event => event.stopPropagation());
+$('lyrics-lang')?.addEventListener('focus', () => clearTimeout(hideTimer));
+$('lyrics-lang')?.addEventListener('blur', reveal);
+$('lyrics-lang')?.addEventListener('change', async event => {
+  event.stopPropagation();
+  const language = event.target.value;
+  await window.maid.funAction?.({ mode: 'lyrics-lang', language });
+  reveal();
+});
 $('todo-input')?.addEventListener('focus', () => clearTimeout(hideTimer));
 $('todo-input')?.addEventListener('blur', reveal);
 $('todo-form')?.addEventListener('submit', async event => {
@@ -1561,6 +2051,19 @@ if (charEl) {
 const initialState = window.MaidPresence.connect(window.maid, visible => { if (!visible) { dismissNotices(); interactionKey = null; clearBounce(); dismissCharacterFocus(); dismissToolbar(); } });
 window.maid.onState(render);
 window.maid.onBounce(() => { bounce(); spawnParticles('stars'); });
+window.maid.onBeat?.(handleBeatPacket);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (beatState.rafId) {
+      cancelAnimationFrame(beatState.rafId);
+      beatState.rafId = null;
+    }
+    resetBeatStage();
+  } else if (beatState.active && !beatState.rafId) {
+    beatState.lastFrameAt = 0;
+    beatState.rafId = requestAnimationFrame(tickBeatFrame);
+  }
+});
 window.maid.onFunEvent?.(event => {
   if (!event || typeof event !== 'object') return;
   if (event.kind === 'roll') { showingRollUntil = Date.now() + 25000; renderFun(current?.fun); }
@@ -1595,3 +2098,4 @@ window.MaidInputFocus?.connect({ window, document, maid: window.maid });
 miniChat = window.MaidChatView?.mountMini({document,maid:window.maid,t,onFocus:()=>clearTimeout(hideTimer),onBlur:reveal});
 renderClock();
 setInterval(() => { renderClock(); renderPomodoro(current?.fun); }, 1000);
+setInterval(() => { updateSingingLyricsFrame(current, false); }, 150);

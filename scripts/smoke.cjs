@@ -20,6 +20,8 @@ app.whenReady().then(async () => {
   const { demoWeather } = require('../src/weather-service.cjs');
   const { demoVitals } = require('../src/system-vitals.cjs');
   const { demoMedia } = require('../src/media-service.cjs');
+  const { demoBeat } = require('../src/beat-service.cjs');
+  const { demoLyrics } = require('../src/lyrics-service.cjs');
   const { demoClipboard } = require('../src/clipboard-history.cjs');
   const { demoTyping } = require('../src/typing-rhythm.cjs');
   const { demoOcr } = require('../src/ocr-service.cjs');
@@ -45,6 +47,7 @@ app.whenReady().then(async () => {
     fun: funEngine.snapshot(),
     vitals: demoVitals(),
     media: demoMedia(),
+    lyrics: demoLyrics('bilingual'),
     clipboard: demoClipboard(),
     typing: demoTyping(),
     ocr: demoOcr(),
@@ -65,6 +68,7 @@ app.whenReady().then(async () => {
     characterUrl: active.url,
     walkUrls: active.walkUrls || [],
     pounceUrl: active.pounceUrl || '',
+    musicUrl: active.musicUrl || '',
     characterName: active.name,
   };
 
@@ -89,6 +93,12 @@ app.whenReady().then(async () => {
     else if (payload.mode === 'laser') {
       const next = payload.enabled === undefined ? !demoState.laser.active : payload.enabled === true;
       demoState.laser = { active: next, phase: next ? 'watching' : 'idle', direction: 0 };
+    } else if (payload.mode === 'lyrics-lang') {
+      const lang = payload.language || 'bilingual';
+      demoState.settings = sanitize({ ...demoState.settings, lyricsLang: lang });
+      demoState.lyrics = demoLyrics(lang);
+      demoState.settingsRevision++;
+      widgetWin.webContents.send('state', demoState);
     }
     demoState.fun = funEngine.snapshot();
     return { ok: true, fun: demoState.fun };
@@ -155,7 +165,9 @@ app.whenReady().then(async () => {
     hasQuotaView: Boolean(document.getElementById('quota-view')),
     hasLaserToggle: Boolean(document.getElementById('fun-laser-toggle')),
     hasMediaTab: Boolean(document.getElementById('desk-tab-media')),
+    hasLyricsView: Boolean(document.getElementById('lyrics-view')),
     musicDancing: document.getElementById('widget').classList.contains('is-music-dancing'),
+    usingMusicSprite: document.getElementById('maid-image').src.includes('starcat-fragile-music.png'),
     mediaPillVisible: !document.getElementById('weather-media-pill').hidden,
     themeChar: document.getElementById('widget').dataset.themeCharacter,
     bubbleHidden: document.getElementById('bubble').classList.contains('hidden-bubble'),
@@ -166,15 +178,36 @@ app.whenReady().then(async () => {
   if (check.bubbleHidden || check.bubbleOpacity < 0.99) throw new Error('Bubble not visible: ' + JSON.stringify(check));
   if (check.hasQuotaView) throw new Error('Quota view should be completely removed!');
   if (!check.hasLaserToggle) throw new Error('Laser toggle button missing in Playground Pet panel!');
-  if (!check.hasMediaTab || !check.musicDancing || !check.mediaPillVisible) throw new Error('Music sync UI/dance check failed: ' + JSON.stringify(check));
+  if (!check.hasMediaTab || !check.hasLyricsView || !check.musicDancing || !check.usingMusicSprite || !check.mediaPillVisible) throw new Error('Music sync / headphone sprite check failed: ' + JSON.stringify(check));
   if (!/^\d{2}:\d{2}$/.test(check.clockTime) || !check.weatherTemp.includes('22')) {
     throw new Error('Time & weather view did not render: ' + JSON.stringify(check));
   }
 
+  // Send a synthetic live beat packet and verify beat BPM badge + synced multi-language singing lyrics!
+  widgetWin.webContents.send('beat', demoBeat());
+  await widgetWin.webContents.executeJavaScript(`document.getElementById('weather-media-pill').click(); true`);
+  const lyricsOk = await waitUntil(widgetWin, `!document.getElementById('lyrics-view').hidden && !document.getElementById('lyrics-active-card').hidden && document.getElementById('lyrics-main').textContent.length > 0 && document.getElementById('lyrics-sub').textContent.length > 0 && !document.getElementById('lyrics-bpm').hidden`);
+  if (!lyricsOk) throw new Error('Lyrics singing view or live BPM badge failed to render');
   if (screenshotDir) {
     fs.mkdirSync(screenshotDir, { recursive: true });
-    await new Promise(r => setTimeout(r, 400));
+    await new Promise(r => setTimeout(r, 350));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-lyrics.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+  }
+  // Return to weather page with music paused for classic weather screenshot
+  demoState.media = { ...demoMedia(), status: 'paused' };
+  widgetWin.webContents.send('state', demoState);
+  await widgetWin.webContents.executeJavaScript(`document.getElementById('previous-page').click(); document.getElementById('previous-page').click(); true`);
+  await waitUntil(widgetWin, `!document.getElementById('weather-view').hidden && document.getElementById('maid-image').src.includes('starcat-fragile.png') && document.getElementById('maid-image').complete`);
+
+  if (screenshotDir) {
+    fs.mkdirSync(screenshotDir, { recursive: true });
+    await new Promise(r => setTimeout(r, 350));
     fs.writeFileSync(path.join(screenshotDir, 'widget-weather.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    // Resume playing for Desk Music & Silver Dragon Maid headphone screenshots
+    demoState.media = demoMedia();
+    widgetWin.webContents.send('state', demoState);
+    await waitUntil(widgetWin, `document.getElementById('maid-image').src.includes('starcat-fragile-music.png') && document.getElementById('maid-image').complete`);
 
     // Next page -> Desk Helper (desk) + capture Music mini-player tab
     await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
@@ -187,8 +220,8 @@ app.whenReady().then(async () => {
     await new Promise(r => setTimeout(r, 300));
     fs.writeFileSync(path.join(screenshotDir, 'widget-music.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
-    // Next page -> Efficiency Tools (tools): Clipboard History & Typing Rhythm KPM
-    await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
+    // Skip Singing Lyrics page -> Efficiency Tools (tools): Clipboard History & Typing Rhythm KPM
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); document.getElementById('next-page').click(); true`);
     await waitUntil(widgetWin, `!document.getElementById('tools-view').hidden && document.querySelectorAll('.clip-item').length === 3`);
     await new Promise(r => setTimeout(r, 300));
     fs.writeFileSync(path.join(screenshotDir, 'widget-clipboard.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
@@ -230,16 +263,26 @@ app.whenReady().then(async () => {
     demoState.wandering = { enabled: false, active: false, phase: 'paused', direction: 0 };
     widgetWin.webContents.send('state', demoState);
 
-    // Switch to built-in Silver Dragon Maid and capture both idle & 4-frame walking screenshots!
+    // Switch to built-in Silver Dragon Maid: first capture bespoke headphone listening screenshot, then pause for idle & walk!
     demoState.activeCharacterId = dragon.id;
     demoState.characterUrl = dragon.url;
     demoState.walkUrls = dragon.walkUrls || [];
     demoState.pounceUrl = dragon.pounceUrl || '';
+    demoState.musicUrl = dragon.musicUrl || '';
     demoState.characterName = dragon.name;
+    demoState.settings = sanitize({ ...demoState.settings, activeCharacterId: dragon.id, mode: 'lyrics' });
+    demoState.settingsRevision++;
+    widgetWin.webContents.send('state', demoState);
+    widgetWin.webContents.send('beat', demoBeat());
+    await waitUntil(widgetWin, `document.getElementById('widget').dataset.themeCharacter === 'silver-dragon-maid' && document.getElementById('maid-image').src.includes('silver-dragon-maid-music.png') && document.getElementById('maid-image').complete`);
+    await new Promise(r => setTimeout(r, 250));
+    fs.writeFileSync(path.join(screenshotDir, 'widget-dragon-music.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
+
+    demoState.media = { ...demoMedia(), status: 'paused' };
     demoState.settings = sanitize({ ...demoState.settings, activeCharacterId: dragon.id, mode: 'weather' });
     demoState.settingsRevision++;
     widgetWin.webContents.send('state', demoState);
-    await waitUntil(widgetWin, `document.getElementById('widget').dataset.themeCharacter === 'silver-dragon-maid' && document.getElementById('maid-image').src.includes('silver-dragon-maid.png') && document.getElementById('maid-image').complete`);
+    await waitUntil(widgetWin, `document.getElementById('maid-image').src.includes('silver-dragon-maid.png') && document.getElementById('maid-image').complete`);
     await new Promise(r => setTimeout(r, 250));
     fs.writeFileSync(path.join(screenshotDir, 'widget-dragon.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
@@ -249,12 +292,13 @@ app.whenReady().then(async () => {
     await new Promise(r => setTimeout(r, 250));
     fs.writeFileSync(path.join(screenshotDir, 'widget-dragon-walk.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
-    // Restore Starcat default for subsequent checks
+    // Restore Starcat default (with music paused -> base sprite check, then pounce)
     demoState.wandering = { enabled: false, active: false, phase: 'paused', direction: 0 };
     demoState.activeCharacterId = active.id;
     demoState.characterUrl = active.url;
     demoState.walkUrls = active.walkUrls || [];
     demoState.pounceUrl = active.pounceUrl || '';
+    demoState.musicUrl = active.musicUrl || '';
     demoState.characterName = active.name;
     demoState.settings = sanitize({ ...demoState.settings, activeCharacterId: active.id, mode: 'weather' });
     demoState.settingsRevision++;
@@ -324,7 +368,7 @@ app.whenReady().then(async () => {
     if (event.level === 'error' || event.level === 'warning') errors.push(`settings(${event.level}): ${event.message}`);
   });
   await settingsWin.loadFile(path.join(root, 'src', 'settings.html'));
-  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 2 && document.querySelectorAll('.bubble-page-card').length === 10`);
+  await waitUntil(settingsWin, `document.querySelectorAll('.character-card').length === 2 && document.querySelectorAll('.bubble-page-card').length === 11`);
 
   const settingsCheck = await settingsWin.webContents.executeJavaScript(`({
     title: document.title,
@@ -339,6 +383,8 @@ app.whenReady().then(async () => {
     hasAutoWander: Boolean(document.getElementById('autoWander')),
     hasWanderSpeed: Boolean(document.getElementById('wanderSpeed')),
     hasMusicSync: Boolean(document.getElementById('musicSync')),
+    hasAutoLyricsBubble: Boolean(document.getElementById('autoLyricsBubble')),
+    hasLyricsLang: Boolean(document.getElementById('lyricsLang')),
     hasClipboardHistory: Boolean(document.getElementById('clipboardHistory')),
     hasTypingRhythm: Boolean(document.getElementById('typingRhythm')),
     hasOcrAutoTranslate: Boolean(document.getElementById('ocrAutoTranslate')),
@@ -347,7 +393,7 @@ app.whenReady().then(async () => {
     hasCodexMcpBtn: Boolean(document.getElementById('codex-mcp-toggle')),
     hasQuotaCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 10 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasClipboardHistory || !settingsCheck.hasTypingRhythm || !settingsCheck.hasOcrAutoTranslate || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
+  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 11 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasAutoLyricsBubble || !settingsCheck.hasLyricsLang || !settingsCheck.hasClipboardHistory || !settingsCheck.hasTypingRhythm || !settingsCheck.hasOcrAutoTranslate || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {

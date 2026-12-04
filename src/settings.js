@@ -74,7 +74,7 @@ function renderLanguage(settings) {
     $('language-feedback').classList.toggle('has-error', languageError);
   }
 }
-const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','petParticles','fileEater','idleSleep','musicSync','clipboardHistory','typingRhythm','ocrAutoTranslate','codexEnabled','autoWander','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
+const booleans = ['showBubble','alwaysOnTop','clickThrough','sound','petParticles','fileEater','idleSleep','musicSync','autoLyricsBubble','clipboardHistory','typingRhythm','ocrAutoTranslate','codexEnabled','autoWander','followAntigravity','stayInAntigravityWindow','peekAtCorners'];
 const numbers = ['scale','opacity','refreshSeconds','autoHideSeconds','hydrationMinutes'];
 const peekPercentages = ['peekBottomPercent','peekSidePercent'];
 let current, phrasesEdited = false;
@@ -263,8 +263,8 @@ function setupCornerPeek() {
   window.addEventListener('blur',cancelRangePreviews);window.addEventListener('pagehide',cancelRangePreviews);
 }
 
-const bubblePageIds = ['weather','desk','tools','fun','pomodoro','conversation','today','week','lastTurn','phrase'];
-const bubblePageNames = {weather:'时间与天气',desk:'桌面小助手',tools:'效率工具',fun:'星喵游乐场',pomodoro:'专注番茄钟',conversation:'对话状态',today:'今日用量',week:'本周用量',lastTurn:'最近一轮',phrase:'女仆台词'};
+const bubblePageIds = ['weather','desk','lyrics','tools','fun','pomodoro','conversation','today','week','lastTurn','phrase'];
+const bubblePageNames = {weather:'时间与天气',desk:'桌面小助手',lyrics:'歌词演唱',tools:'效率工具',fun:'星喵游乐场',pomodoro:'专注番茄钟',conversation:'对话状态',today:'今日用量',week:'本周用量',lastTurn:'最近一轮',phrase:'女仆台词'};
 let bubblePagePending = null, bubblePageSaving = false, bubblePageMessage = '', bubblePageError = false, draggingBubblePage = null, bubblePageSortable;
 function bubblePageConfig(settings = current?.settings || {}) {
   const order = [...new Set([...(Array.isArray(settings.bubblePageOrder)?settings.bubblePageOrder:[]),...bubblePageIds])].filter(id=>bubblePageIds.includes(id));
@@ -583,6 +583,11 @@ function render(value) {
       : topmost?.reason === 'topmost-unavailable' ? '暂时无法确认置顶状态，可重新显示挂件重试。'
         : topmost?.verified ? (topmost.desired ? '已启用置顶。' : '已关闭置顶。') : '独立显示时按此开关控制置顶。');
   $('stayInAntigravityWindow').disabled = windowMode?.supported === false && !value.settings.stayInAntigravityWindow;
+  if ($('autoLyricsBubble')) $('autoLyricsBubble').disabled = value.settings.musicSync === false;
+  if ($('lyricsLang')) {
+    $('lyricsLang').value = value.settings.lyricsLang || 'bilingual';
+    $('lyricsLang').disabled = value.settings.musicSync === false;
+  }
   if ($('wanderSpeed')) {
     $('wanderSpeed').value = value.settings.wanderSpeed || 'cozy';
     $('wanderSpeed').disabled = value.settings.autoWander !== true || value.settings.stayInAntigravityWindow === true;
@@ -789,6 +794,7 @@ if ($('open-chat-manager')) $('open-chat-manager').addEventListener('click', () 
 for(const id of numbers.filter(id=>!['scale','opacity'].includes(id))) {
   $(id).addEventListener('change',()=>window.maid.setSettings({[id]:Number($(id).value)}));
 }
+if ($('lyricsLang')) $('lyricsLang').addEventListener('change', () => window.maid.setSettings({ lyricsLang: $('lyricsLang').value }));
 if ($('wanderSpeed')) $('wanderSpeed').addEventListener('change', () => window.maid.setSettings({ wanderSpeed: $('wanderSpeed').value }));
 $('phrases').addEventListener('input',()=>{phrasesEdited=true;phrasesMessage='';$('saved').textContent='';});
 $('save-phrases').addEventListener('click',async()=>{const phrases=!phrasesEdited&&i18n?.isDefaultPhrases?.(current?.settings.phrases)?current.settings.phrases:$('phrases').value.split('\n').map(x=>x.trim()).filter(Boolean);if(!phrases.length){phrasesMessage='请至少写一句台词';$('saved').textContent=t(phrasesMessage);return;}await window.maid.setSettings({phrases});phrasesEdited=false;phrasesMessage='已保存';$('saved').textContent=t(phrasesMessage);});

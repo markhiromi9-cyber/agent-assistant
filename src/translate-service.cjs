@@ -5,7 +5,7 @@
 // Google Translate (gtx) -> MyMemory failover and an in-memory LRU cache.
 
 const MAX_INPUT_CHARS = 2000;
-const MAX_CACHE_ENTRIES = 40;
+const MAX_CACHE_ENTRIES = 400;
 
 function defaultFetchImpl() {
   try {
@@ -38,14 +38,19 @@ async function fetchJson(fetchFn, url, timeoutMs = 5500) {
 
 function detectDirection(text, preference = 'auto') {
   const raw = String(text || '').trim();
+  const kanaCount = (raw.match(/[\u3040-\u30ff]/g) || []).length;
+  const hangulCount = (raw.match(/[\uac00-\ud7af]/g) || []).length;
   const cjkCount = (raw.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g) || []).length;
   const latinCount = (raw.match(/[A-Za-z]/g) || []).length;
-  const isMostlyChinese = cjkCount > 0 && (cjkCount >= latinCount * 0.35 || (cjkCount >= 3 && cjkCount / Math.max(1, raw.length) >= 0.15));
+  const isJapanese = kanaCount >= 2;
+  const isKorean = hangulCount >= 2;
+  const isMostlyChinese = !isJapanese && !isKorean && cjkCount > 0 && (cjkCount >= latinCount * 0.35 || (cjkCount >= 3 && cjkCount / Math.max(1, raw.length) >= 0.15));
+  const guessedSource = isJapanese ? 'ja' : isKorean ? 'ko' : isMostlyChinese ? 'zh-CN' : 'en';
 
   if (preference === 'zh' || preference === 'zh-CN') {
     return {
       sourceLang: isMostlyChinese ? 'zh-CN' : 'auto',
-      myMemorySource: isMostlyChinese ? 'zh-CN' : 'en',
+      myMemorySource: guessedSource,
       targetLang: 'zh-CN',
       directionLabel: '→ 中文',
     };
@@ -53,9 +58,25 @@ function detectDirection(text, preference = 'auto') {
   if (preference === 'en') {
     return {
       sourceLang: isMostlyChinese ? 'zh-CN' : 'auto',
-      myMemorySource: isMostlyChinese ? 'zh-CN' : 'auto',
+      myMemorySource: guessedSource,
       targetLang: 'en',
       directionLabel: '→ EN',
+    };
+  }
+  if (preference === 'ja') {
+    return {
+      sourceLang: 'auto',
+      myMemorySource: guessedSource,
+      targetLang: 'ja',
+      directionLabel: '→ 日本語',
+    };
+  }
+  if (preference === 'ko') {
+    return {
+      sourceLang: 'auto',
+      myMemorySource: guessedSource,
+      targetLang: 'ko',
+      directionLabel: '→ 한국어',
     };
   }
   if (isMostlyChinese) {
@@ -68,9 +89,9 @@ function detectDirection(text, preference = 'auto') {
   }
   return {
     sourceLang: 'auto',
-    myMemorySource: 'en',
+    myMemorySource: guessedSource,
     targetLang: 'zh-CN',
-    directionLabel: 'EN → 中文',
+    directionLabel: `${guessedSource === 'ja' ? '日本語' : guessedSource === 'ko' ? '한국어' : 'EN'} → 中文`,
   };
 }
 
@@ -82,7 +103,11 @@ function formatDirectionLabel(detectedSource, targetLang) {
       : src === 'ja' ? '日本語'
         : src === 'ko' ? '한국어'
           : src && src !== 'auto' ? src.toUpperCase() : 'AUTO';
-  const tgtTag = tgt.startsWith('zh') ? '中文' : tgt === 'en' ? 'EN' : tgt.toUpperCase();
+  const tgtTag = tgt.startsWith('zh') ? '中文'
+    : tgt === 'en' ? 'EN'
+      : tgt === 'ja' ? '日本語'
+        : tgt === 'ko' ? '한국어'
+          : tgt.toUpperCase();
   return `${srcTag} → ${tgtTag}`;
 }
 
@@ -184,6 +209,85 @@ class TranslateService {
     };
     this._setCache(cacheKey, output);
     return output;
+  }
+
+  // Batch-translate lyric lines cleanly while preserving 1-to-1 line alignment.
+  // Deduplicates repeated choruses, chunks safely within URL query limits, caches each
+  // line individually, and retries unmatched rows individually if a batch merges/splits.
+  async translateLinesBatch(lines, { target = 'zh-CN', isCancelled = () => false } = {}) {
+    const out = new Map();
+    if (!Array.isArray(lines) || !lines.length) return out;
+    const normalizedTarget = ['zh-CN', 'en', 'ja', 'ko'].includes(target) ? target : 'zh-CN';
+    const unique = [];
+    const seen = new Set();
+    for (const raw of lines) {
+      const s = String(raw || '').trim();
+      if (!s || seen.has(s)) continue;
+      seen.add(s);
+      const cached = this._getCache(`${normalizedTarget}::${s}`);
+      if (cached?.translatedText) {
+        out.set(s, cached.translatedText);
+      } else {
+        unique.push(s);
+      }
+    }
+    if (!unique.length) return out;
+
+    // Pack into chunks keeping encoded URL well below 1400 chars
+    const chunks = [];
+    let current = [];
+    let currentLen = 0;
+    for (const line of unique) {
+      const est = encodeURIComponent(line).length + 6;
+      if (current.length >= 14 || (current.length > 0 && currentLen + est > 950)) {
+        chunks.push(current);
+        current = [];
+        currentLen = 0;
+      }
+      current.push(line);
+      currentLen += est;
+    }
+    if (current.length) chunks.push(current);
+
+    for (const chunk of chunks) {
+      if (isCancelled()) return out;
+      const joined = chunk.join('\n');
+      let matched = false;
+      try {
+        const res = await this._translateGoogle(joined, 'auto', normalizedTarget);
+        const split = res.translatedText.split(/\r?\n/).map(s => s.trim());
+        if (split.length === chunk.length && split.every(Boolean)) {
+          for (let i = 0; i < chunk.length; i++) {
+            const orig = chunk[i];
+            const tr = split[i];
+            out.set(orig, tr);
+            this._setCache(`${normalizedTarget}::${orig}`, {
+              ok: true,
+              sourceText: orig,
+              translatedText: tr,
+              sourceLang: res.detectedSource || 'auto',
+              targetLang: normalizedTarget,
+              directionLabel: formatDirectionLabel(res.detectedSource || 'auto', normalizedTarget),
+              provider: 'google',
+              cached: false,
+              elapsedMs: 0,
+            });
+          }
+          matched = true;
+        }
+      } catch {}
+
+      if (!matched) {
+        for (const orig of chunk) {
+          if (isCancelled()) return out;
+          const single = await this.translate(orig, { target: normalizedTarget });
+          if (single.ok && single.translatedText) {
+            out.set(orig, single.translatedText);
+          }
+        }
+      }
+    }
+    return out;
   }
 }
 

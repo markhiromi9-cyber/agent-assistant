@@ -48,8 +48,8 @@ header b{font-weight:650}
 .weather-details{font-size:10.5px;line-height:14px;font-weight:600;color:var(--theme-muted);max-width:132px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .weather-card.is-offline .weather-temp{color:var(--theme-muted);font-size:20px}
 
-/* Starcat Playground, Desk Helper, Efficiency Tools & Pomodoro Focus Bubble Views */
-.fun-view,.desk-view,.tools-view,.pomodoro-view{height:143px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:4px 4px 2px;cursor:default}
+/* Starcat Playground, Desk Helper, Singing Lyrics, Efficiency Tools & Pomodoro Focus Bubble Views */
+.fun-view,.desk-view,.lyrics-view,.tools-view,.pomodoro-view{height:143px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:4px 4px 2px;cursor:default}
 .fun-tabs,.pomo-presets{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:2px;border-radius:999px;background:color-mix(in srgb,var(--theme-pill) 92%,transparent);border:1px solid color-mix(in srgb,var(--theme-toolbar-border) 70%,transparent)}
 .fun-tab,.pomo-preset{padding:2px 9px;border-radius:999px;font-size:11px;line-height:17px;font-weight:700;color:var(--theme-muted);transition:background .15s,color .15s,transform .12s;white-space:nowrap}
 .desk-view .fun-tab,.tools-view .fun-tab{padding:2px 6.5px;font-size:10.5px}
@@ -170,6 +170,32 @@ header b{font-weight:650}
 .ocr-source{font-size:10px;line-height:1.28;font-weight:600;color:var(--theme-muted);white-space:pre-wrap;word-break:break-word}
 .ocr-translated{font-size:11.5px;line-height:1.3;font-weight:800;color:var(--theme-accent);padding-top:2px;border-top:1px dashed color-mix(in srgb,var(--theme-toolbar-border) 85%,transparent);white-space:pre-wrap;word-break:break-word}
 .ocr-footer{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;max-width:254px}
+
+/* Synced Singing Lyrics Bubble View */
+.lyrics-view{gap:3px;padding:3px 2px 2px}
+.lyrics-head{display:flex;align-items:center;gap:5px;width:100%;max-width:256px;min-width:0}
+.lyrics-track{flex:1;min-width:0;text-align:left;font-size:11px;line-height:16px;font-weight:750;color:var(--theme-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lyrics-bpm{flex:none;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--theme-progress-start) 26%,var(--theme-pill));color:var(--theme-accent);font-size:9.5px;line-height:14px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lyrics-lang{flex:none;height:20px;padding:0 4px;border:1px solid color-mix(in srgb,var(--theme-toolbar-border) 85%,transparent);border-radius:7px;background:var(--theme-soft);color:var(--theme-accent);font:inherit;font-size:10px;font-weight:750;cursor:pointer}
+.lyrics-lang:focus-visible{outline:2px solid var(--theme-progress-start);outline-offset:1px}
+.lyrics-stage{flex:1;width:100%;max-width:256px;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:1px 2px;overflow:hidden}
+.lyrics-empty{font-size:11px;line-height:1.45;color:var(--theme-muted);text-align:center;max-width:230px;padding:4px 0}
+.lyrics-line{flex:none;width:100%;font-size:10px;line-height:15px;padding-bottom:1px;font-weight:600;color:var(--theme-muted);opacity:.72;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+.lyrics-active-card{flex:none;width:100%;padding:4px 9px;border-radius:11px;background:linear-gradient(135deg,color-mix(in srgb,var(--theme-progress-start) 22%,var(--theme-pill)),color-mix(in srgb,var(--theme-pill) 92%,transparent));border:1px solid color-mix(in srgb,var(--theme-progress-end) 32%,transparent);box-shadow:0 2px 8px color-mix(in srgb,var(--theme-outline) 10%,transparent);text-align:center}
+.lyrics-active-card.is-singing-pop{animation:lyricPop .26s cubic-bezier(.22,.82,.35,1)}
+@keyframes lyricPop{0%{transform:scale(.95) translateY(3px);opacity:.72}100%{transform:none;opacity:1}}
+.lyrics-sing-row{display:flex;align-items:center;justify-content:center;gap:4px}
+.lyrics-note{flex:none;font-size:13px;line-height:1;font-weight:800;color:var(--theme-progress-end);animation:noteBob .75s ease-in-out infinite}
+@keyframes noteBob{0%,100%{transform:translateY(0) rotate(-8deg)}50%{transform:translateY(-2px) rotate(8deg)}}
+.lyrics-main{font-size:12.5px;line-height:1.3;font-weight:800;color:var(--theme-accent);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.lyrics-sub{margin-top:2px;font-size:10.5px;line-height:1.28;font-weight:650;color:var(--theme-text);opacity:.88;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.lyrics-plain-list{width:100%;flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;scrollbar-width:thin;scrollbar-color:var(--theme-progress-start) transparent;padding-right:2px}
+.lyrics-plain-row{width:100%;text-align:center;padding:2px 6px;border-radius:6px;font-size:10.5px;line-height:1.32;font-weight:650;color:var(--theme-text);background:transparent;transition:background .12s,color .12s}
+.lyrics-plain-row:hover{background:var(--theme-pill-hover);color:var(--theme-accent)}
+.lyrics-plain-row.is-active{background:color-mix(in srgb,var(--theme-progress-start) 26%,var(--theme-pill));color:var(--theme-accent);font-weight:800}
+.lyrics-controls{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;max-width:256px}
+.lyrics-play-btn{min-width:28px}
+.lyrics-status-pill{margin-left:auto;font-size:9.5px;line-height:14px;font-weight:700;color:var(--theme-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:138px}
 .typing-panel{justify-content:space-between;gap:4px;padding:4px 2px 2px}
 .typing-head{display:flex;align-items:center;justify-content:space-between;width:100%;max-width:246px}
 .typing-kpm-wrap{display:inline-flex;align-items:baseline;gap:4px;color:var(--theme-accent);font-variant-numeric:tabular-nums}
@@ -194,8 +220,9 @@ header b{font-weight:650}
 @keyframes walkSpriteBounce{0%,100%{transform:translateY(0) rotate(-.5deg)}50%{transform:translateY(-3px) rotate(.5deg)}}
 .widget.is-laser-watching .character img{animation:laserWatchHop .62s ease-in-out infinite}
 @keyframes laserWatchHop{0%,100%{transform:translateY(0) scale(1.03,.96)}45%{transform:translateY(-8px) scale(.97,1.04)}}
-.widget.is-music-dancing .character img{animation:musicDance 1.04s ease-in-out infinite}
-@keyframes musicDance{0%,100%{transform:translateY(0) rotate(-2.2deg) scale(1.015,.985)}25%{transform:translateY(-5px) rotate(0deg) scale(.985,1.022)}50%{transform:translateY(0) rotate(2.2deg) scale(1.015,.985)}75%{transform:translateY(-5px) rotate(0deg) scale(.985,1.022)}}
+.beat-stage{width:100%;height:100%;transform-origin:50% 100%;will-change:transform}
+.widget.is-music-dancing .beat-stage{transform:translateY(var(--beat-y,0px)) rotate(var(--beat-rot,0deg)) scale(var(--beat-sx,1),var(--beat-sy,1))}
+.widget.is-music-dancing .character img{animation:none}
 .widget.is-typing-rhythm .character img{animation:typingBounce .44s ease-in-out infinite}
 .widget.is-typing-rhythm.is-typing-fast .character img{animation-duration:.28s}
 .widget.is-typing-rhythm.is-typing-blazing .character img{animation-duration:.19s}
@@ -224,7 +251,7 @@ header b{font-weight:650}
 .sleep-zzz span:nth-child(3){font-size:11px;left:22px;animation-delay:1.8s}
 @keyframes zzzFloat{0%{opacity:0;transform:translate(0,10px) scale(.75)}25%{opacity:.95}100%{opacity:0;transform:translate(14px,-34px) scale(1.15)}}
 .character.is-file-drop{transform:scale(1.07,.95);filter:drop-shadow(0 0 12px var(--theme-progress-start)) brightness(1.08)}
-@media (prefers-reduced-motion:reduce){.maid-particle,.sleep-zzz{display:none!important}}
+@media (prefers-reduced-motion:reduce){.maid-particle,.sleep-zzz{display:none!important}.widget.is-music-dancing .beat-stage{transform:none!important}.lyrics-note{animation:none!important}}
 footer{display:flex;justify-content:center;align-items:center;color:var(--theme-muted);margin-top:3px;height:22px;position:relative;z-index:3}
 .page-navigation{gap:6px}
 footer button{display:grid;place-items:center;padding:0;width:30px;height:22px;border:1px solid color-mix(in srgb,var(--theme-toolbar-border) 70%,transparent);border-radius:8px;background:var(--theme-pill);transition:background .14s,color .14s,border-color .14s}

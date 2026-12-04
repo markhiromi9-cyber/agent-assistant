@@ -10,16 +10,20 @@
 
 ## 界面预览
 
-| 星喵 · 实时时间与天气 | 专属扑中红点动作（`v0.10.0` 新增） | 效率工具 · 剪贴板管家（`v0.10.0`） | 效率工具 · 敲码节奏 KPM（`v0.10.0`） |
+| 真实节拍 + 多语种歌词演唱（`v1.3.0`） | 星喵 · 实时时间与天气 | 专属扑中红点动作（`v0.10.0`） | 截图原生 OCR 取字 + 翻译（`v0.11.0`） |
 | --- | --- | --- | --- |
-| [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent 助手时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-pounce.png" width="195" alt="扑中红点时专属前扑立绘、三段式弧线扑抓与金红冲击波">](docs/screenshots/widget-pounce.png) | [<img src="docs/screenshots/widget-clipboard.png" width="195" alt="隐私优先剪贴板历史管家：置顶、一键回贴与自动跳过密钥">](docs/screenshots/widget-clipboard.png) | [<img src="docs/screenshots/widget-typing.png" width="195" alt="匿名敲码节奏统计：实时 KPM、12 柱律动曲线与峰值统计">](docs/screenshots/widget-typing.png) |
+| [<img src="docs/screenshots/widget-lyrics.png" width="195" alt="星喵戴上专属耳机随真实节拍晃动，并在气泡框同步唱出双语歌词">](docs/screenshots/widget-lyrics.png) | [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent 助手时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-pounce.png" width="195" alt="扑中红点时专属前扑立绘、三段式弧线扑抓与金红冲击波">](docs/screenshots/widget-pounce.png) | [<img src="docs/screenshots/widget-ocr.png" width="195" alt="快捷键区域截图 Windows 原生离线 OCR 取字与极速翻译">](docs/screenshots/widget-ocr.png) |
 
-| 银龙女仆（`v0.8.0` 新增） | 截图原生 OCR 取字 + 翻译（`v0.11.0`） | 桌面小助手（监控 · 音乐 · 噪音 · 便签） | 游乐场（运势 · 猜拳 · 投喂 · 激光笔） |
+| 银龙女仆 · 戴耳机听歌（`v1.3.0`） | 效率工具 · 剪贴板管家（`v0.10.0`） | 效率工具 · 敲码节奏 KPM（`v0.10.0`） | 桌面小助手（监控 · 音乐 · 噪音 · 便签） |
 | --- | --- | --- | --- |
-| [<img src="docs/screenshots/widget-dragon.png" width="195" alt="银龙女仆内置形象与冰紫星蓝气泡配色">](docs/screenshots/widget-dragon.png) | [<img src="docs/screenshots/widget-ocr.png" width="195" alt="快捷键区域截图 Windows 原生离线 OCR 取字与极速翻译">](docs/screenshots/widget-ocr.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="桌面小助手：实时 CPU 内存监控、音乐切歌、白噪音与极速便签">](docs/screenshots/widget-desk.png) | [<img src="docs/screenshots/widget-fun.png" width="195" alt="游乐场：今日运势、骰子、今天吃什么、猜拳与投喂">](docs/screenshots/widget-fun.png) |
+| [<img src="docs/screenshots/widget-dragon-music.png" width="195" alt="银龙女仆戴上哥特配色耳罩耳机闭眼微笑听歌">](docs/screenshots/widget-dragon-music.png) | [<img src="docs/screenshots/widget-clipboard.png" width="195" alt="隐私优先剪贴板历史管家：置顶、一键回贴与自动跳过密钥">](docs/screenshots/widget-clipboard.png) | [<img src="docs/screenshots/widget-typing.png" width="195" alt="匿名敲码节奏统计：实时 KPM、12 柱律动曲线与峰值统计">](docs/screenshots/widget-typing.png) | [<img src="docs/screenshots/widget-desk.png" width="195" alt="桌面小助手：实时 CPU 内存监控、音乐切歌、白噪音与极速便签">](docs/screenshots/widget-desk.png) |
 
 ## 核心功能
 
+- **🎧 真实音乐节拍律动 + 气泡同步多语种歌词演唱 + 专属听音乐表情（`v1.3.0` 重磅升级）**：
+  - **Windows WASAPI 系统音频真实节拍引擎**：直接监听本机渲染音频回环 PCM 能量通量（低频鼓点 45–180 Hz + 中频人声节奏，无需麦克风权限、零原生编译），实时自相关计算 `65–180 BPM` 与鼓点触发信号；60fps 律动引擎驱动角色真正踩着音乐节拍左右摇摆、鼓点弹跳、踩点飘音符，间奏或静音时自动平滑停稳（自动支持 `IAudioMeterInformation` 降级兜底）。
+  - **气泡同步多语种歌词演唱页**：新增独立 **🎤 歌词演唱** 气泡页（点首页歌名角标或音乐页 🎤 按钮直达，支持设置开启「放歌自动切到歌词气泡」），通过 Windows SMTC 时间轴实时跟踪歌曲进度，优先获取 **网易云音乐**（自带官方中文翻译与罗马音）并自动兜底 **LRCLIB**；气泡顶部下拉框一键切换 **双语 / 原词 / 简体中文 / English / 日本語 / 한국어 / 罗马音**，按需整曲去重批量翻译并缓存；播放器未提供进度时支持点击任意歌词行手动同步起唱。
+  - **专属戴耳机听歌表情立绘**：为**星喵-脆皮**与**银龙女仆**双内置形象分别绘制高清透明**专属头戴耳机闭眼陶醉听歌立绘**（`starcat-fragile-music.png` / `silver-dragon-maid-music.png`），一放歌自动戴上耳机微笑摇摆！
 - **📸 快捷键区域截图取字（Windows 原生离线 OCR）+ 极速翻译（`v0.11.0` 新增）**：
   - 按 **`Ctrl+Alt+O`**（或在「效率工具 → 📸 取字译」/ 托盘菜单触发）：冻结当前屏幕、拖动框选任意文字区域，直接调用 **Windows 10/11 原生离线 OCR（`Windows.Media.Ocr`）**（内置小字号 2 倍高清放大与中文多余空格自动清理，零模型下载、识别完即删临时截图），结果**自动复制并进入「📋 剪贴板历史管家」**！
   - 按 **`Ctrl+Alt+T`**（或在 `Ctrl+Alt+O` 拖动松手时按住 `Shift`，或在「设置 → 交互与声音」勾选自动翻译）：识别后**即刻触发免密钥极速中英互译**（自动语种检测，Google Translate + MyMemory 自动容灾切换 + 内存缓存），原文与译文同屏展示并支持一键复制。
@@ -77,7 +81,7 @@
   - 提供 **`get_widget_status`**、**`control_widget`**（`show` / `hide` / `refresh` / `bounce` / `celebrate` / `feed` / `wander` / `laser` / `settings`）以及 **`play_with_maid`** 娱乐工具，可在 Antigravity 对话中直接让星喵抽签、掷骰子、选午饭、猜拳、喂小鱼干、开番茄钟、自主漫步、逗猫激光笔或撒花庆祝。
   - 本地仅监听 `127.0.0.1` 回环地址并使用每次启动随机生成的 Bearer Token（保存在 `~/.antigravity-maid-widget/control.json`）。
 - **气泡自由排序与伴侣聊天**：
-  - 10 页核心气泡（**时间与天气**、**桌面小助手**、**效率工具**、**星喵游乐场**、**专注番茄钟**、**对话状态**、**今日用量**、**本周用量**、**最近一轮**、**女仆台词**）支持拖拽排序（SortableJS）、单独隐藏与星标设启动默认页；内置可选的桌宠聊天与长期记忆管理面板。
+  - 11 页核心气泡（**时间与天气**、**桌面小助手**、**歌词演唱**、**效率工具**、**星喵游乐场**、**专注番茄钟**、**对话状态**、**今日用量**、**本周用量**、**最近一轮**、**女仆台词**）支持拖拽排序（SortableJS）、单独隐藏与星标设启动默认页；内置可选的桌宠聊天与长期记忆管理面板。
 
 ## 快速开始
 
