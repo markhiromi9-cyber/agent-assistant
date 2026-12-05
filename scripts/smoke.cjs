@@ -422,6 +422,13 @@ app.whenReady().then(async () => {
   stageWin.webContents.send('lyrics-stage-state', { ...stagePayload, media: { ...demoMedia(), trackGeneration: 100, positionMs: 16_300, lastUpdatedUtcMs: Date.now() } });
   await waitUntil(stageWin, `document.querySelectorAll('#stage-main .k-tok.is-done').length >= 1 && document.querySelectorAll('#stage-main .k-tok.is-future').length >= 1`);
 
+  // Verify dynamic pointer tail slides on anchor updates & flips cleanly when placement === 'below'
+  stageWin.webContents.send('lyrics-stage-anchor', { pointerRatio: 0.82, placement: 'below' });
+  const anchorBelowOk = await waitUntil(stageWin, `document.getElementById('stage-root').classList.contains('is-below') && document.getElementById('stage-shape').getAttribute('d').includes('525 5')`);
+  if (!anchorBelowOk) throw new Error('Dynamic lyrics stage anchor flip/tail failed');
+  stageWin.webContents.send('lyrics-stage-anchor', { pointerRatio: 0.5, placement: 'above' });
+  await waitUntil(stageWin, `!document.getElementById('stage-root').classList.contains('is-below') && document.getElementById('stage-shape').getAttribute('d').includes('320 183')`);
+
   const stageCheck = await stageWin.webContents.executeJavaScript(`({
     themeChar: document.getElementById('stage-root').dataset.themeCharacter,
     fontSize: parseFloat(getComputedStyle(document.getElementById('stage-main')).fontSize),
@@ -431,8 +438,9 @@ app.whenReady().then(async () => {
     sub: document.getElementById('stage-sub').textContent,
     sameTokNode: ${JSON.stringify(sameTokNode)},
     midSongOk: ${JSON.stringify(midSongOk)},
+    anchorBelowOk: ${JSON.stringify(anchorBelowOk)},
   })`);
-  if (stageCheck.themeChar !== 'starcat-fragile' || stageCheck.fontSize < 26 || stageCheck.tokens < 6 || stageCheck.done < 1 || stageCheck.future < 1 || !stageCheck.sameTokNode || !stageCheck.midSongOk) {
+  if (stageCheck.themeChar !== 'starcat-fragile' || stageCheck.fontSize < 26 || stageCheck.tokens < 6 || stageCheck.done < 1 || stageCheck.future < 1 || !stageCheck.sameTokNode || !stageCheck.midSongOk || !stageCheck.anchorBelowOk) {
     throw new Error('Floating 640x188 lyrics stage check failed: ' + JSON.stringify(stageCheck));
   }
   if (screenshotDir) {

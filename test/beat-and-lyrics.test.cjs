@@ -29,7 +29,7 @@ const {
 } = require('../src/lyrics-service.cjs');
 const { TranslateService } = require('../src/translate-service.cjs');
 const { CharacterLibrary } = require('../src/character-library.cjs');
-const { sanitize, MODES } = require('../src/settings.cjs');
+const { sanitize, MODES, computeLyricsStageAnchor } = require('../src/settings.cjs');
 
 test('beat-service: parseBeatPayload clamps values and demoBeat is valid', () => {
   const parsed = parseBeatPayload({
@@ -465,4 +465,45 @@ test('character-library & settings: both built-in avatars expose musicUrl and se
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'assets', 'characters', 'starcat-fragile-music.png')));
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'assets', 'characters', 'silver-dragon-maid-music.png')));
   fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('settings: computeLyricsStageAnchor keeps bubble fixed over head, slides pointer near edges, and flips below at screen top', () => {
+  const area = { x: 0, y: 0, width: 1707, height: 912 };
+  const sizeLarge = { width: 640, height: 188 };
+
+  // Center of screen: centered over head with pointerRatio = 0.5 and placement = above
+  const mid = computeLyricsStageAnchor({
+    widgetBounds: { x: 700, y: 400, width: 228, height: 288 },
+    mirror: false,
+    area,
+    size: sizeLarge,
+  });
+  assert.equal(mid.placement, 'above');
+  assert.equal(mid.width, 640);
+  assert.equal(mid.height, 188);
+  assert.ok(Math.abs(mid.pointerRatio - 0.5) < 0.01);
+  assert.equal(mid.x + Math.round(mid.pointerRatio * mid.width), 700 + Math.round(220 * 0.6));
+
+  // Bottom-right corner: bubble clamps inside screen while pointer tail slides right over the character's head!
+  const corner = computeLyricsStageAnchor({
+    widgetBounds: { x: 1479, y: 624, width: 228, height: 288 },
+    mirror: false,
+    area,
+    size: sizeLarge,
+  });
+  assert.equal(corner.placement, 'above');
+  assert.equal(corner.x, 1707 - 640 - 8);
+  assert.ok(corner.pointerRatio > 0.8, `Expected pointerRatio > 0.8 near right edge, got ${corner.pointerRatio}`);
+  const cornerHeadX = 1479 + 220 * 0.6;
+  assert.ok(Math.abs((corner.x + corner.pointerRatio * corner.width) - cornerHeadX) <= 2);
+
+  // Near top edge of screen: flips cleanly below character instead of covering her face!
+  const top = computeLyricsStageAnchor({
+    widgetBounds: { x: 800, y: 10, width: 228, height: 288 },
+    mirror: false,
+    area,
+    size: sizeLarge,
+  });
+  assert.equal(top.placement, 'below');
+  assert.ok(top.y >= 10 + Math.round(478 * 0.6), `Expected bubble below feet, got y=${top.y}`);
 });

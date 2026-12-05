@@ -213,6 +213,55 @@ function mirrorForBounds(bounds, area) {
   return bounds.x + bounds.width / 2 < area.x + area.width / 2;
 }
 
+function computeLyricsStageAnchor({ widgetBounds, mirror = false, poseOffset = null, area, size, offset = null }) {
+  const w = Math.max(200, Math.round(Number(size?.width) || 640));
+  const h = Math.max(100, Math.round(Number(size?.height) || 188));
+  const safeArea = area || { x: 0, y: 0, width: 1920, height: 1040 };
+  const minX = safeArea.x + 8;
+  const maxX = Math.max(minX, safeArea.x + safeArea.width - w - 8);
+  const minY = safeArea.y + 8;
+  const maxY = Math.max(minY, safeArea.y + safeArea.height - h - 8);
+
+  if (!widgetBounds) {
+    return {
+      x: Math.max(minX, Math.min(maxX, Math.round(safeArea.x + (safeArea.width - w) / 2))),
+      y: Math.max(minY, Math.min(maxY, Math.round(safeArea.y + safeArea.height - h - 160))),
+      width: w,
+      height: h,
+      pointerRatio: 0.5,
+      placement: 'above',
+    };
+  }
+
+  const sx = (Number(widgetBounds.width) || 228) / 380;
+  const sy = (Number(widgetBounds.height) || 288) / 480;
+  const px = Number(poseOffset?.x) || 0;
+  const py = Number(poseOffset?.y) || 0;
+  // Exact sprite geometry inside 380x480 widget space: head centerX = 220 (160 mirrored), ear/ahoge top = 185, feet = 478
+  const headX = widgetBounds.x + (mirror ? 160 : 220) * sx + px;
+  const headY = widgetBounds.y + 185 * sy + py;
+  const footY = widgetBounds.y + 478 * sy + py;
+
+  const ox = Number(offset?.x) || 0;
+  const oy = Number(offset?.y) || 0;
+  const hasCustomOffset = Math.hypot(ox, oy) > 0;
+
+  let placement = 'above';
+  let rawY = Math.round(headY - 4 - h + oy);
+  // Flip cleanly below the character with an upward pointer if too close to the top screen edge
+  if (!hasCustomOffset && rawY < minY) {
+    const yBelow = Math.round(footY + 6);
+    if (yBelow <= maxY) {
+      placement = 'below';
+      rawY = yBelow;
+    }
+  }
+  const x = Math.max(minX, Math.min(maxX, Math.round(headX - w / 2 + ox)));
+  const y = Math.max(minY, Math.min(maxY, rawY));
+  const pointerRatio = Math.max(0.12, Math.min(0.88, (headX - x) / w));
+  return { x, y, width: w, height: h, pointerRatio, placement };
+}
+
 module.exports = {
   DEFAULTS,
   MODES,
@@ -226,4 +275,5 @@ module.exports = {
   bottomCorner,
   cornerPeekOffset,
   projectVisualBounds,
+  computeLyricsStageAnchor,
 };

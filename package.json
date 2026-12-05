@@ -1,7 +1,7 @@
 {
   "name": "agent-assistant",
   "productName": "Agent助手",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Agent 助手桌面挂件 · 640×188 宽幅独立艺术字渐进歌词气泡（QQ音乐风）、酷狗+网易云+LRCLIB 多源中英日韩繁简歌词引擎、真实节拍顺滑左右摇摆、专属听歌表情、区域截图原生 OCR 取字翻译与 Antigravity + Codex 双端连接",
   "main": "src/entry.cjs",
   "private": true,

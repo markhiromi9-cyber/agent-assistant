@@ -388,6 +388,28 @@ async function applyTheme(value) {
   } catch {}
 }
 
+let lastAnchorKey = '';
+function applyStageAnchor(anchor) {
+  if (!anchor || typeof anchor !== 'object') return;
+  const placement = anchor.placement === 'below' ? 'below' : 'above';
+  const rawRatio = Number(anchor.pointerRatio);
+  const ratio = Number.isFinite(rawRatio) ? Math.max(0.12, Math.min(0.88, rawRatio)) : 0.5;
+  const tx = Math.round(ratio * 640);
+  const key = `${placement}|${tx}`;
+  if (key === lastAnchorKey) return;
+  lastAnchorKey = key;
+  $('stage-root')?.classList.toggle('is-below', placement === 'below');
+  const shape = $('stage-shape');
+  const inner = $('stage-inner-frame');
+  if (placement === 'below') {
+    shape?.setAttribute('d', `M32 20 H${tx - 30} C${tx - 18} 20 ${tx - 12} 9 ${tx} 5 C${tx + 12} 9 ${tx + 18} 20 ${tx + 30} 20 H608 C624 20 632 30 632 46 V154 C632 170 624 180 608 180 H32 C16 180 8 170 8 154 V46 C8 30 16 20 32 20 Z`);
+    inner?.setAttribute('d', 'M35 27 H605 C618 27 625 35 625 48 V152 C625 165 618 173 605 173 H35 C22 173 15 165 15 152 V48 C15 35 22 27 35 27 Z');
+  } else {
+    shape?.setAttribute('d', `M32 8 H608 C624 8 632 18 632 34 V142 C632 158 624 168 608 168 H${tx + 30} C${tx + 18} 168 ${tx + 12} 179 ${tx} 183 C${tx - 12} 179 ${tx - 18} 168 ${tx - 30} 168 H32 C16 168 8 158 8 142 V34 C8 18 16 8 32 8 Z`);
+    inner?.setAttribute('d', 'M35 15 H605 C618 15 625 23 625 36 V140 C625 153 618 161 605 161 H35 C22 161 15 153 15 140 V36 C15 23 22 15 35 15 Z');
+  }
+}
+
 function render(value) {
   if (!value) return;
   current = value;
@@ -399,6 +421,7 @@ function render(value) {
   }
   void applyTheme(value);
   $('stage-root').classList.toggle('is-compact', value.settings?.lyricsStageSize === 'medium');
+  if (value.stageAnchor) applyStageAnchor(value.stageAnchor);
 
   syncAnchor(value);
   const media = value.media || {};
@@ -491,4 +514,5 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.lyricsStage.onState(render);
+window.lyricsStage.onAnchor?.(applyStageAnchor);
 window.lyricsStage.getState().then(render);

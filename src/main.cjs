@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const i18n = require('./i18n.js');
 const { t } = i18n;
-const { readSettings, writeSettings, sanitize, widgetDimensions, constrainPosition, snapBounds, mirrorForBounds, bottomCorner, cornerPeekOffset, projectVisualBounds } = require('./settings.cjs');
+const { readSettings, writeSettings, sanitize, widgetDimensions, constrainPosition, snapBounds, mirrorForBounds, bottomCorner, cornerPeekOffset, projectVisualBounds, computeLyricsStageAnchor } = require('./settings.cjs');
 const { CharacterLibrary } = require('./character-library.cjs');
 const { AntigravityDataSource } = require('./antigravity-data.cjs');
 const { AntigravityDesktopMonitor, buildLaunchArgs } = require('./antigravity-desktop.cjs');
@@ -90,12 +90,14 @@ let lyricsManualSessionId = -1;
 let lyricsDismissedSessionId = -1;
 let lyricsStageDrag = null;
 let lyricsStagePointerInside = false;
+let lastWidgetBounds = null;
 let lyricsStageNative = {
   bounds: null,
   opacity: null,
   alwaysOnTop: null,
   ignoreMouse: null,
   payloadSig: '',
+  anchorKey: '',
 };
 let lastCorner = null;
 let visualMotion = null, poseTimer = null, poseResume = null, poseEpoch = 0;
@@ -218,6 +220,7 @@ function lyricsStageDimensions(sizeKey = settings.lyricsStageSize) {
 function lyricsStagePayload() {
   const characters = library.list();
   const active = characters.find(item => item.id === settings.activeCharacterId && item.available) || characters.find(item => item.id === library.defaultId);
+  const anchor = computeLyricsStageBounds();
   return {
     settings,
     media: currentMedia(),
@@ -225,6 +228,7 @@ function lyricsStagePayload() {
     activeCharacterId: active.id,
     characterUrl: active.url,
     hasStageOffset: Boolean(settings.lyricsStageOffset && (settings.lyricsStageOffset.x || settings.lyricsStageOffset.y)),
+    stageAnchor: { pointerRatio: anchor.pointerRatio, placement: anchor.placement },
   };
 }
 function lyricsStagePayloadSig(p) {
@@ -239,7 +243,7 @@ function lyricsStagePayloadSig(p) {
   ]);
 }
 function resetLyricsStageNativeCache() {
-  lyricsStageNative = { bounds: null, opacity: null, alwaysOnTop: null, ignoreMouse: null, payloadSig: '' };
+  lyricsStageNative = { bounds: null, opacity: null, alwaysOnTop: null, ignoreMouse: null, payloadSig: '', anchorKey: '' };
 }
 function syncLyricsStageMouseEvents() {
   if (!lyricsStageWindow || lyricsStageWindow.isDestroyed()) return;
@@ -305,34 +309,89 @@ function openLyricsStageSession({ notify = true } = {}) {
   syncLyricsStageWindow({ reposition: true, pushState: true });
   if (notify && widget && !widget.isDestroyed()) widget.webContents.send('state', state());
 }
-function computeLyricsStageBounds() {
-  const size = lyricsStageDimensions();
-  if (!widget || widget.isDestroyed()) {
-    const area = screen.getPrimaryDisplay().workArea;
-    return { x: Math.round(area.x + (area.width - size.width) / 2), y: Math.round(area.y + area.height - size.height - 160), ...size };
+function currentWidgetAnchorBounds(overrideBounds = null) {
+  const size = dimensions();
+  if (overrideBounds && Number.isFinite(overrideBounds.x) && Number.isFinite(overrideBounds.y)) {
+    return { x: Math.round(overrideBounds.x), y: Math.round(overrideBounds.y), width: size.width, height: size.height };
   }
+  if (windowMode?.enabled) {
+    const wb = windowMode.getBounds();
+    return { x: wb.x, y: wb.y, width: size.width, height: size.height };
+  }
+  if (lastWidgetBounds) {
+    return { x: lastWidgetBounds.x, y: lastWidgetBounds.y, width: size.width, height: size.height };
+  }
+  if (!widget || widget.isDestroyed()) return null;
   const wb = widget.getBounds();
+  return { x: wb.x, y: wb.y, width: size.width, height: size.height };
+}
+function computeLyricsStageBounds(overrideWidgetBounds = null) {
+  const size = lyricsStageDimensions();
+  const wb = currentWidgetAnchorBounds(overrideWidgetBounds);
+  if (!wb) {
+    return computeLyricsStageAnchor({
+      widgetBounds: null,
+      area: screen.getPrimaryDisplay().workArea,
+      size,
+      offset: settings.lyricsStageOffset,
+    });
+  }
+  const pose = visualPoseState().offset || { x: 0, y: 0 };
   const sx = wb.width / 380;
   const sy = wb.height / 480;
-  const pose = visualPoseState().offset || { x: 0, y: 0 };
-  const headX = wb.x + (settings.mirror ? 160 : 220) * sx + pose.x;
-  const headY = wb.y + 212 * sy + pose.y;
-  const area = screen.getDisplayNearestPoint({ x: Math.round(headX), y: Math.round(headY) }).workArea;
-  const ox = Number(settings.lyricsStageOffset?.x) || 0;
-  const oy = Number(settings.lyricsStageOffset?.y) || 0;
-  const minX = area.x + 8;
-  const maxX = Math.max(minX, area.x + area.width - size.width - 8);
-  const minY = area.y + 8;
-  const maxY = Math.max(minY, area.y + area.height - size.height - 8);
-  const x = Math.max(minX, Math.min(maxX, Math.round(headX - size.width / 2 + ox)));
-  const y = Math.max(minY, Math.min(maxY, Math.round(headY - 12 - size.height + oy)));
-  return { x, y, ...size };
+  const refPoint = {
+    x: Math.round(wb.x + (settings.mirror ? 160 : 220) * sx + pose.x),
+    y: Math.round(wb.y + 185 * sy + pose.y),
+  };
+  const area = screen.getDisplayNearestPoint(refPoint).workArea;
+  return computeLyricsStageAnchor({
+    widgetBounds: wb,
+    mirror: settings.mirror === true,
+    poseOffset: pose,
+    area,
+    size,
+    offset: settings.lyricsStageOffset,
+  });
+}
+function applyLyricsStageBounds(win, target, { lockSize = false } = {}) {
+  const rect = {
+    x: Math.round(target.x),
+    y: Math.round(target.y),
+    width: Math.round(target.width),
+    height: Math.round(target.height),
+  };
+  // Always lock min/max size and use setBounds() (NEVER setPosition()!): on Windows 125%/150% DPI,
+  // BrowserWindow.setPosition() accumulates +1 DIP width per move call, inflating the bubble during drags!
+  if (lockSize) {
+    try {
+      win.setMinimumSize(rect.width, rect.height);
+      win.setMaximumSize(rect.width, rect.height);
+    } catch {}
+  }
+  win.setBounds(rect);
+  lyricsStageNative.bounds = rect;
+}
+function sendLyricsStageAnchor(win, target) {
+  if (!win || win.isDestroyed() || !lyricsStageReady || !target) return;
+  const ratio = Math.round((Number(target.pointerRatio) || 0.5) * 1000) / 1000;
+  const placement = target.placement === 'below' ? 'below' : 'above';
+  const key = `${placement}|${ratio}`;
+  if (key === lyricsStageNative.anchorKey) return;
+  lyricsStageNative.anchorKey = key;
+  win.webContents.send('lyrics-stage-anchor', { pointerRatio: ratio, placement });
 }
 function ensureLyricsStageWindow() {
   if (lyricsStageWindow && !lyricsStageWindow.isDestroyed()) return lyricsStageWindow;
   const bounds = computeLyricsStageBounds();
   const win = new BrowserWindow({
-    ...bounds,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: bounds.width,
+    minHeight: bounds.height,
+    maxWidth: bounds.width,
+    maxHeight: bounds.height,
     frame: false,
     transparent: true,
     resizable: false,
@@ -354,7 +413,7 @@ function ensureLyricsStageWindow() {
   lyricsStagePresented = false;
   lyricsStagePointerInside = false;
   resetLyricsStageNativeCache();
-  lyricsStageNative.bounds = { ...bounds };
+  lyricsStageNative.bounds = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
   secureWindow(win);
   win.on('close', event => {
     if (!quitting) {
@@ -377,6 +436,7 @@ function ensureLyricsStageWindow() {
     if (lyricsStageWindow !== win || win.isDestroyed()) return;
     lyricsStageReady = true;
     lyricsStageNative.payloadSig = '';
+    lyricsStageNative.anchorKey = '';
     const changed = syncLyricsStageWindow({ reposition: true, pushState: true, forceBounds: true });
     if (changed && widget && !widget.isDestroyed()) {
       widget.webContents.send('state', state());
@@ -397,7 +457,7 @@ function closeLyricsStageWindow() {
   resetLyricsStageNativeCache();
   if (lyricsSurface === 'floating') lyricsSurface = 'normal';
 }
-function syncLyricsStageWindow({ reposition = true, pushState = true, forceBounds = false } = {}) {
+function syncLyricsStageWindow({ reposition = true, pushState = true, forceBounds = false, widgetBounds = null } = {}) {
   const prevSurface = lyricsSurface;
   const desired = desiredLyricsSurface();
   if (desired !== 'floating') {
@@ -423,20 +483,18 @@ function syncLyricsStageWindow({ reposition = true, pushState = true, forceBound
   }
   syncLyricsStageMouseEvents();
 
-  // Compare against last *requested* DIP bounds (never win.getBounds()!) so Windows 125%/150%
-  // DPI ±1 DIP readback rounding NEVER triggers spurious resizes or hide/show flashing!
+  // Compare against last *requested* DIP bounds (never win.getBounds()!) and always apply
+  // via setBounds() with locked min/max size so Windows 125%/150% DPI NEVER flickers or inflates!
+  let target = null;
   if (reposition && !lyricsStageDrag) {
-    const target = computeLyricsStageBounds();
+    target = computeLyricsStageBounds(widgetBounds);
     const prev = forceBounds ? null : lyricsStageNative.bounds;
     const resized = !prev || prev.width !== target.width || prev.height !== target.height;
     const moved = !prev || prev.x !== target.x || prev.y !== target.y;
-    if (resized) {
-      win.setBounds(target);
-      lyricsStageNative.bounds = { ...target };
-    } else if (moved) {
-      win.setPosition(target.x, target.y);
-      lyricsStageNative.bounds = { ...target };
+    if (resized || moved) {
+      applyLyricsStageBounds(win, target, { lockSize: resized });
     }
+    sendLyricsStageAnchor(win, target);
   }
   if (pushState && lyricsStageReady) {
     const payload = lyricsStagePayload();
@@ -445,6 +503,7 @@ function syncLyricsStageWindow({ reposition = true, pushState = true, forceBound
       lyricsStageNative.payloadSig = sig;
       win.webContents.send('lyrics-stage-state', payload);
     }
+    if (target) sendLyricsStageAnchor(win, target);
   }
   if (lyricsStageReady) {
     if (!win.isVisible()) {
@@ -497,14 +556,17 @@ function applyAppearanceGeometry(origin, resize = true) {
     if (area) {
       const projected = projectVisualBounds({ ...visualMotion.visual, ...dimensions() }, area);
       visualMotion.offset = projected.offset;
+      lastWidgetBounds = { ...projected.bounds };
       if (!windowMode?.moveTo(projected.bounds.x, projected.bounds.y)) widget.setBounds(projected.bounds);
     }
   } else if (windowMode?.enabled) {
     windowMode.refreshSize();
   } else {
     const bounds = appearanceBounds(origin), current = widget.getBounds();
+    lastWidgetBounds = { ...bounds };
     if (['x', 'y', 'width', 'height'].some(key => current[key] !== bounds[key])) widget.setBounds(bounds);
   }
+  if (lyricsStagePresented) syncLyricsStageWindow({ reposition: true, pushState: false, widgetBounds: lastWidgetBounds });
 }
 function clearPreviews(notify = true, restore = true) {
   const origin = appearancePreviewOrigin, changed = !!cornerPeekPreview || !!appearancePreview;
@@ -637,7 +699,7 @@ function windowModeChanged() {
 function syncMirror() {
   if (appearancePreview || !widget || widget.isDestroyed()) return false;
   const contained = windowMode?.enabled;
-  const bounds = { ...(contained ? windowMode.getBounds() : widget.getBounds()), ...dimensions() };
+  const bounds = { ...(contained ? windowMode.getBounds() : (lastWidgetBounds || widget.getBounds())), ...dimensions() };
   const area = contained ? windowMode.getArea() : screen.getDisplayMatching(bounds).workArea;
   if (!area) return false;
   const mirror = mirrorForBounds(bounds, area);
@@ -665,9 +727,13 @@ function syncWindowMode() {
   windowMode?.configure(settings.stayInAntigravityWindow, { position: settings.position, alwaysOnTop: settings.alwaysOnTop });
 }
 function setWidgetPosition(x, y) {
-  if (!windowMode?.moveTo(x, y)) widget.setBounds({ x, y, ...dimensions() });
-  if (lyricsStagePresented) syncLyricsStageWindow({ reposition: true, pushState: false });
-  if (syncMirror()) broadcast();
+  const size = dimensions();
+  const nextBounds = { x: Math.round(x), y: Math.round(y), ...size };
+  lastWidgetBounds = nextBounds;
+  if (!windowMode?.moveTo(nextBounds.x, nextBounds.y)) widget.setBounds(nextBounds);
+  const mirrored = syncMirror();
+  if (lyricsStagePresented) syncLyricsStageWindow({ reposition: true, pushState: false, widgetBounds: nextBounds });
+  if (mirrored) broadcast();
 }
 function applyWindowSettings() {
   widget.setOpacity(effectiveAppearanceSettings().opacity);
@@ -675,13 +741,15 @@ function applyWindowSettings() {
   syncWindowMode();
   if (windowMode?.enabled) windowMode.refreshSize();
   else {
-    const old = widget.getBounds();
+    const old = lastWidgetBounds || widget.getBounds();
     const size = dimensions();
     const area = screen.getDisplayMatching(old).workArea;
     const p = constrainPosition({ ...old, ...size }, area);
-    widget.setBounds({ ...p, ...size });
+    lastWidgetBounds = { ...p, ...size };
+    widget.setBounds(lastWidgetBounds);
   }
   syncMirror();
+  if (lyricsStagePresented) syncLyricsStageWindow({ reposition: true, pushState: false, widgetBounds: lastWidgetBounds });
   syncDesktopFollow();
   updateTray();
 }
@@ -918,7 +986,8 @@ function resetPosition() {
   const size = dimensions();
   settings.position = { x: area.x + area.width - size.width, y: area.y + area.height - size.height };
   settings.mirror = false;
-  widget.setBounds({ ...settings.position, ...size });
+  lastWidgetBounds = { ...settings.position, ...size };
+  widget.setBounds(lastWidgetBounds);
   save(); show();
 }
 async function refresh({ manual = false } = {}) {
@@ -2033,7 +2102,7 @@ function setupIpc() {
     if (event.sender !== widget.webContents || settings.clickThrough) return;
     if (settings.stayInAntigravityWindow && !windowMode?.getArea()) return;
     wanderEngine?.pauseFor(6000);
-    const bounds = windowMode?.enabled ? windowMode.getBounds() : widget.getBounds();
+    const bounds = windowMode?.enabled ? windowMode.getBounds() : (lastWidgetBounds || widget.getBounds());
     cancelPose();
     const offset = visualPoseState().offset;
     const visual = { x: bounds.x + offset.x, y: bounds.y + offset.y };
@@ -2072,7 +2141,7 @@ function setupIpc() {
       settleVisualPose(ended.visual, p, area);
       return;
     }
-    const bounds = { ...(windowMode?.enabled ? windowMode.getBounds() : widget.getBounds()), ...dimensions() };
+    const bounds = { ...(windowMode?.enabled ? windowMode.getBounds() : (lastWidgetBounds || widget.getBounds())), ...dimensions() };
     const area = windowMode?.enabled ? windowMode.getArea() : screen.getDisplayMatching(bounds).workArea;
     if (!area) return;
     const p = snapBounds(bounds, area);
@@ -2105,8 +2174,13 @@ function setupIpc() {
       const area = screen.getDisplayNearestPoint(cursor).workArea;
       const x = Math.max(area.x + 8, Math.min(area.x + area.width - size.width - 8, rawX));
       const y = Math.max(area.y + 8, Math.min(area.y + area.height - size.height - 8, rawY));
-      lyricsStageWindow.setPosition(x, y);
-      lyricsStageNative.bounds = { x, y, ...size };
+      applyLyricsStageBounds(lyricsStageWindow, { x, y, width: size.width, height: size.height });
+      const wb = currentWidgetAnchorBounds();
+      if (wb) {
+        const sx = wb.width / 380;
+        const headX = wb.x + (settings.mirror ? 160 : 220) * sx;
+        sendLyricsStageAnchor(lyricsStageWindow, { pointerRatio: Math.max(0.12, Math.min(0.88, (headX - x) / size.width)), placement: 'above' });
+      }
     } else if (phase === 'end' && lyricsStageDrag) {
       const size = lyricsStageDimensions();
       const finalBounds = lyricsStageNative.bounds || { ...lyricsStageWindow.getBounds(), ...size };
@@ -2117,7 +2191,7 @@ function setupIpc() {
       const base = computeLyricsStageBounds();
       const ox = finalBounds.x - base.x;
       const oy = finalBounds.y - base.y;
-      settings.lyricsStageOffset = Math.hypot(ox, oy) > 6 ? { x: ox, y: oy } : null;
+      settings.lyricsStageOffset = Math.hypot(ox, oy) > 10 ? { x: ox, y: oy } : null;
       if (JSON.stringify(prevOffset) !== JSON.stringify(settings.lyricsStageOffset)) save();
       lyricsStageNative.bounds = null;
       syncLyricsStageWindow({ reposition: true, pushState: true, forceBounds: true });
