@@ -1,8 +1,8 @@
 {
   "name": "agent-assistant",
   "productName": "Agent助手",
-  "version": "2.0.0",
-  "description": "Agent 助手桌面挂件 · 12 段 WASAPI 真实音频频谱、酷狗原生 .krc 逐字歌词与内嵌翻译、单曲级歌词时间校准（±0.5s/±2s）、全屏沉浸自动避让、Ctrl+Alt+C 屏幕取色器（15×15 像素放大镜）、640×188 悬浮艺术歌词舞台、区域截图离线 OCR 翻译与 Antigravity + Codex 双端连接",
+  "version": "2.1.0",
+  "description": "Agent 助手桌面挂件 · 全语种多源歌词匹配引擎（网易云/酷狗KRC/QQ音乐/LRCLIB/Lyrics.ovh + 🔍 手动换词持久化）、12 段 WASAPI 真实音频频谱、单曲级歌词时间校准、全屏沉浸自动避让、Ctrl+Alt+C 屏幕取色器、640×188 悬浮艺术歌词舞台、区域截图离线 OCR 翻译与 Antigravity + Codex 双端连接",
   "main": "src/entry.cjs",
   "private": true,
   "license": "MIT",

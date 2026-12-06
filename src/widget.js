@@ -1903,6 +1903,10 @@ let lyricsActiveIdx = -99;
 let lyricsPlainListKey = '';
 let lastWidgetLyricsOffsetMs = 0;
 let lastWidgetLyricsOffsetRev = -1;
+let lastWidgetLyricsRev = -1;
+let lyricsPickerOpen = false;
+let lyricsPickerSeq = 0;
+let lyricsPickerBusy = false;
 
 const karaokeState = {
   lineContentSig: '',
@@ -2061,6 +2065,7 @@ function syncLyricsAnchor(value) {
       singingLastTrackGen = gen;
       if (singingDismissedGen !== gen) singingDismissedGen = -1;
     }
+    if (lyricsPickerOpen) closeLyricsPicker();
     if (!media.active) singingManualOpen = false;
   }
 }
@@ -2082,7 +2087,7 @@ function renderLyricsPlainList(lyrics, rows, canManualSync) {
   if (!listEl) return;
   const activePlainIdx = lyricsClock.getActivePlainIdx();
   const trKey = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
-  const listKey = `${lyrics.trackKey}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${activePlainIdx}`;
+  const listKey = `${lyrics.trackKey}|${lyrics.lyricsRevision || 0}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${activePlainIdx}`;
   if (listKey === lyricsPlainListKey) return;
   lyricsPlainListKey = listKey;
   listEl.replaceChildren();
@@ -2184,7 +2189,7 @@ function updateSingingLyricsFrame(value = current, force = false) {
 
   const idx = binarySearchLyricIndex(rows, posMs);
   const trSig = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
-  const renderKey = `${lyrics.trackKey}|${lyrics.language}|${lyrics.translating}|${trSig}`;
+  const renderKey = `${lyrics.trackKey}|${lyrics.lyricsRevision || 0}|${lyrics.language}|${lyrics.translating}|${trSig}`;
   if (!force && idx === lyricsActiveIdx && renderKey === lyricsRenderedKey) return;
 
   const lineChanged = idx !== lyricsActiveIdx;
@@ -2224,7 +2229,7 @@ function renderSingingPlainList(lyrics, rows, canManualSync) {
   if (!listEl) return;
   const activePlainIdx = lyricsClock.getActivePlainIdx();
   const trKey = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
-  const listKey = `${lyrics.trackKey}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${activePlainIdx}`;
+  const listKey = `${lyrics.trackKey}|${lyrics.lyricsRevision || 0}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${activePlainIdx}`;
   if (listKey === karaokeState.plainListKey) return;
   karaokeState.plainListKey = listKey;
   listEl.replaceChildren();
@@ -2386,7 +2391,7 @@ function updateSingingStage(value = current, force = false) {
 
   const firstTok = nextTokens[0];
   const lastTok = nextTokens[nextTokens.length - 1];
-  const lineContentSig = `${lyrics.trackKey}|${idx}|${nextMainText}|${nextTokens.length}|${firstTok?.startMs ?? 0}|${lastTok?.endMs ?? 0}`;
+  const lineContentSig = `${lyrics.trackKey}|${lyrics.lyricsRevision || 0}|${idx}|${nextMainText}|${nextTokens.length}|${firstTok?.startMs ?? 0}|${lastTok?.endMs ?? 0}`;
 
   if (force || idx !== karaokeState.activeIdx || lineContentSig !== karaokeState.lineContentSig) {
     const lineChanged = idx !== karaokeState.activeIdx;
@@ -2466,9 +2471,11 @@ function renderLyrics(value, force = false) {
 
   const offsetMs = Number(value.lyricsOffsetMs) || 0;
   const offsetRev = Number(value.lyricsOffsetRev) || 0;
-  const offsetChanged = offsetMs !== lastWidgetLyricsOffsetMs || offsetRev !== lastWidgetLyricsOffsetRev;
+  const lyricsRev = Number(lyrics.lyricsRevision) || 0;
+  const offsetChanged = offsetMs !== lastWidgetLyricsOffsetMs || offsetRev !== lastWidgetLyricsOffsetRev || lyricsRev !== lastWidgetLyricsRev;
   lastWidgetLyricsOffsetMs = offsetMs;
   lastWidgetLyricsOffsetRev = offsetRev;
+  lastWidgetLyricsRev = lyricsRev;
   const singReset = $('singing-offset-reset');
   if (singReset) {
     singReset.textContent = formatWidgetOffsetBadge(offsetMs);
@@ -2477,6 +2484,16 @@ function renderLyrics(value, force = false) {
   }
   if ($('singing-offset-minus')) $('singing-offset-minus').disabled = !active;
   if ($('singing-offset-plus')) $('singing-offset-plus').disabled = !active;
+  if ($('lyrics-search-toggle')) {
+    $('lyrics-search-toggle').disabled = !active;
+    $('lyrics-search-toggle').classList.toggle('is-active', lyricsPickerOpen);
+  }
+  if ($('singing-search-btn')) $('singing-search-btn').disabled = !active;
+  if ($('lyrics-override-reset')) $('lyrics-override-reset').hidden = !(active && (lyrics.manualOverride === true || lyrics.hasOverride === true));
+  if ($('lyrics-stage') && $('lyrics-search-panel')) {
+    $('lyrics-stage').hidden = lyricsPickerOpen;
+    $('lyrics-search-panel').hidden = !lyricsPickerOpen;
+  }
 
   syncBubbleSurface(value);
   updateLyricsBpmBadge();
@@ -2484,6 +2501,188 @@ function renderLyrics(value, force = false) {
   updateSingingStage(value, force || offsetChanged);
   syncKaraokeLoop(playing);
 }
+
+function formatLyricsCandDuration(ms) {
+  const sec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  if (!sec) return '--:--';
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function setLyricsPickerStatus(msg) {
+  const el = $('lyrics-search-status');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+
+function closeLyricsPicker() {
+  lyricsPickerOpen = false;
+  lyricsPickerBusy = false;
+  lyricsPickerSeq += 1;
+  if ($('lyrics-stage')) $('lyrics-stage').hidden = false;
+  if ($('lyrics-search-panel')) $('lyrics-search-panel').hidden = true;
+  if ($('lyrics-search-toggle')) $('lyrics-search-toggle').classList.remove('is-active');
+}
+
+function renderLyricsSearchItems(items) {
+  const listEl = $('lyrics-search-list');
+  if (!listEl) return;
+  listEl.replaceChildren();
+  if (!Array.isArray(items) || !items.length) {
+    setLyricsPickerStatus(t('暂未找到候选歌词，换个关键词试试喵'));
+    return;
+  }
+  setLyricsPickerStatus('');
+  const frag = document.createDocumentFragment();
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lyrics-cand-row';
+    const top = document.createElement('div');
+    top.className = 'lyrics-cand-top';
+    const title = document.createElement('span');
+    title.className = 'lyrics-cand-title';
+    title.textContent = item.title || '';
+    const badge = document.createElement('span');
+    badge.className = 'lyrics-cand-badge';
+    badge.textContent = item.badge || item.provider || '';
+    top.append(title, badge);
+
+    const sub = document.createElement('div');
+    sub.className = 'lyrics-cand-sub';
+    const artist = document.createElement('span');
+    artist.className = 'lyrics-cand-artist';
+    artist.textContent = [item.artist, item.album].filter(Boolean).join(' · ');
+    const dur = document.createElement('span');
+    dur.className = 'lyrics-cand-dur' + (item.durationMatch ? ' is-match' : '');
+    dur.textContent = formatLyricsCandDuration(item.durationMs);
+    sub.append(artist, dur);
+
+    btn.append(top, sub);
+    btn.addEventListener('click', async event => {
+      event.stopPropagation();
+      if (lyricsPickerBusy) return;
+      const pickSeq = lyricsPickerSeq;
+      const pickKey = current?.media?.recordingKey || '';
+      lyricsPickerBusy = true;
+      btn.disabled = true;
+      try {
+        const res = await window.maid.funAction?.({ mode: 'lyrics-select', token: item.token });
+        if (pickSeq !== lyricsPickerSeq || (current?.media?.recordingKey || '') !== pickKey) return;
+        if (res?.ok) {
+          closeLyricsPicker();
+          updateSingingLyricsFrame(current, true);
+        } else {
+          setLyricsPickerStatus(t('该候选暂无可用歌词，请换一条试试'));
+        }
+      } catch {
+        if (pickSeq === lyricsPickerSeq && (current?.media?.recordingKey || '') === pickKey) {
+          setLyricsPickerStatus(t('该候选暂无可用歌词，请换一条试试'));
+        }
+      } finally {
+        if (pickSeq === lyricsPickerSeq) lyricsPickerBusy = false;
+        btn.disabled = false;
+        reveal();
+      }
+    });
+    frag.append(btn);
+  }
+  listEl.append(frag);
+}
+
+async function runLyricsSearch(explicitQuery) {
+  const m = current?.media;
+  if (!m?.active) return;
+  const input = $('lyrics-search-input');
+  const query = typeof explicitQuery === 'string' ? explicitQuery.trim() : (input?.value?.trim() || '');
+  if (!query) return;
+  const seq = ++lyricsPickerSeq;
+  setLyricsPickerStatus(t('🔍 正在全网检索多语言歌词…'));
+  if ($('lyrics-search-list')) $('lyrics-search-list').replaceChildren();
+  try {
+    const res = await window.maid.funAction?.({
+      mode: 'lyrics-search',
+      query,
+      recordingKey: m.recordingKey || '',
+      trackGeneration: m.trackGeneration,
+    });
+    if (seq !== lyricsPickerSeq || !lyricsPickerOpen) return;
+    if (!res?.ok) {
+      setLyricsPickerStatus(t('暂未找到候选歌词，换个关键词试试喵'));
+      return;
+    }
+    renderLyricsSearchItems(res.items || []);
+  } catch {
+    if (seq === lyricsPickerSeq && lyricsPickerOpen) {
+      setLyricsPickerStatus(t('暂未找到候选歌词，换个关键词试试喵'));
+    }
+  }
+}
+
+function openLyricsPicker(suggestedQuery = '') {
+  const m = current?.media;
+  if (!m?.active) return;
+  lyricsPickerOpen = true;
+  if ($('lyrics-stage')) $('lyrics-stage').hidden = true;
+  if ($('lyrics-search-panel')) $('lyrics-search-panel').hidden = false;
+  if ($('lyrics-search-toggle')) $('lyrics-search-toggle').classList.add('is-active');
+  if ($('lyrics-override-reset')) $('lyrics-override-reset').hidden = !(current?.lyrics?.manualOverride === true || current?.lyrics?.hasOverride === true);
+  const input = $('lyrics-search-input');
+  const initialQuery = (suggestedQuery || m.title || '').trim();
+  if (input) {
+    input.value = initialQuery;
+    input.focus();
+    input.select();
+  }
+  clearTimeout(hideTimer);
+  void runLyricsSearch(initialQuery);
+}
+
+$('lyrics-search-toggle')?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (lyricsPickerOpen) {
+    closeLyricsPicker();
+    reveal();
+  } else {
+    openLyricsPicker();
+  }
+});
+$('singing-search-btn')?.addEventListener('click', event => {
+  event.stopPropagation();
+  singingManualOpen = false;
+  singingDismissedGen = Number(current?.media?.trackGeneration) || 0;
+  if (window.maid.dismissLyricsStage) void window.maid.dismissLyricsStage();
+  syncBubbleSurface(current);
+  setMode('lyrics', false);
+  openLyricsPicker();
+});
+$('lyrics-search-close')?.addEventListener('click', event => {
+  event.stopPropagation();
+  closeLyricsPicker();
+  reveal();
+});
+$('lyrics-override-reset')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  const m = current?.media;
+  if (!m?.active) return;
+  await window.maid.funAction?.({
+    mode: 'lyrics-override-clear',
+    recordingKey: m.recordingKey || '',
+    trackGeneration: m.trackGeneration,
+  });
+  closeLyricsPicker();
+  reveal();
+});
+$('lyrics-search-input')?.addEventListener('click', event => event.stopPropagation());
+$('lyrics-search-input')?.addEventListener('focus', () => clearTimeout(hideTimer));
+$('lyrics-search-input')?.addEventListener('blur', () => { if (!lyricsPickerOpen) reveal(); });
+$('lyrics-search-form')?.addEventListener('submit', event => {
+  event.preventDefault();
+  event.stopPropagation();
+  void runLyricsSearch();
+});
 
 $('singing-offset-minus')?.addEventListener('click', async event => {
   event.stopPropagation();
@@ -2613,6 +2812,16 @@ window.maid.onFunEvent?.(event => {
     if (event.preset === 'off') ambientAudio?.stop();
     else ambientAudio?.play(event.preset || 'rain');
     renderAmbientUi();
+  }
+  if (event.kind === 'open-lyrics-picker') {
+    if (visibleBubblePages().includes('lyrics')) {
+      singingManualOpen = false;
+      singingDismissedGen = Number(current?.media?.trackGeneration) || 0;
+      syncBubbleSurface(current);
+      setMode('lyrics', false);
+      openLyricsPicker(event.suggestedQuery || '');
+    }
+    return;
   }
   if (event.switchPage && visibleBubblePages().includes(event.switchPage)) {
     if (event.switchPage === 'lyrics') {

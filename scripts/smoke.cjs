@@ -105,6 +105,42 @@ app.whenReady().then(async () => {
       demoState.lyrics = demoLyrics(lang);
       demoState.settingsRevision++;
       widgetWin.webContents.send('state', demoState);
+    } else if (payload.mode === 'lyrics-search') {
+      return {
+        ok: true,
+        query: payload.query || 'Starlight Coding Lo-Fi',
+        items: [
+          {
+            token: 'smoke-tok-1',
+            title: "Une vie à t'aimer",
+            artist: 'Lorien Testard',
+            album: 'Clair Obscur: Expedition 33',
+            durationMs: 660_000,
+            provider: 'kugou',
+            badge: '酷狗 KRC',
+            synced: true,
+            durationMatch: true,
+          },
+        ],
+      };
+    } else if (payload.mode === 'lyrics-select') {
+      if (payload.token !== 'smoke-tok-1') return { ok: false };
+      demoState.lyrics = {
+        ...demoLyrics(demoState.settings.lyricsLang),
+        provider: 'kugou-krc',
+        manualOverride: true,
+        lyricsRevision: (demoState.lyrics.lyricsRevision || 1) + 1,
+      };
+      widgetWin.webContents.send('state', demoState);
+      return { ok: true, lyrics: demoState.lyrics };
+    } else if (payload.mode === 'lyrics-override-clear') {
+      demoState.lyrics = {
+        ...demoLyrics(demoState.settings.lyricsLang),
+        manualOverride: false,
+        lyricsRevision: (demoState.lyrics.lyricsRevision || 1) + 1,
+      };
+      widgetWin.webContents.send('state', demoState);
+      return { ok: true, lyrics: demoState.lyrics };
     }
     demoState.fun = funEngine.snapshot();
     return { ok: true, fun: demoState.fun };
@@ -260,8 +296,16 @@ app.whenReady().then(async () => {
     await new Promise(r => setTimeout(r, 300));
     fs.writeFileSync(path.join(screenshotDir, 'widget-music.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
-    // Skip Singing Lyrics page -> Efficiency Tools (tools): Clipboard History & Typing Rhythm KPM
-    await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); document.getElementById('next-page').click(); true`);
+    // Verify inline manual lyrics search & version switcher ("🔍 换词") on Lyrics page!
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
+    await waitUntil(widgetWin, `!document.getElementById('lyrics-view').hidden`);
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('lyrics-search-toggle').click(); true`);
+    const pickerOk = await waitUntil(widgetWin, `!document.getElementById('lyrics-search-panel').hidden && document.querySelectorAll('#lyrics-search-list .lyrics-cand-row').length === 1`);
+    if (!pickerOk) throw new Error('Manual lyrics search picker failed to open or render candidate');
+    await widgetWin.webContents.executeJavaScript(`document.querySelector('#lyrics-search-list .lyrics-cand-row').click(); true`);
+    const selectOk = await waitUntil(widgetWin, `document.getElementById('lyrics-search-panel').hidden && !document.getElementById('lyrics-override-reset').hidden`);
+    if (!selectOk) throw new Error('Manual lyrics selection failed to close picker and mark override');
+    await widgetWin.webContents.executeJavaScript(`document.getElementById('next-page').click(); true`);
     await waitUntil(widgetWin, `!document.getElementById('tools-view').hidden && document.querySelectorAll('.clip-item').length === 3`);
     await new Promise(r => setTimeout(r, 300));
     fs.writeFileSync(path.join(screenshotDir, 'widget-clipboard.png'), (await captureOffscreenFrame(widgetWin)).toPNG());

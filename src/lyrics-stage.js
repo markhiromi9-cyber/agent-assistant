@@ -13,6 +13,7 @@ let lastCharacterUrl = '';
 let lastLocale = '';
 let lastOffsetMs = 0;
 let lastOffsetRev = -1;
+let lastLyricsRev = -1;
 
 const spectrumState = {
   target: new Float32Array(12),
@@ -257,7 +258,7 @@ function renderPlainList(lyrics, rows, canManualSync) {
   if (!listEl) return;
   const activePlainIdx = clock.getActivePlainIdx();
   const trKey = Object.keys(lyrics.translations || {}).map(k => `${k}:${Object.keys(lyrics.translations[k] || {}).length}`).join(',');
-  const listKey = `${lyrics.trackKey}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${activePlainIdx}`;
+  const listKey = `${lyrics.trackKey}|${lyrics.lyricsRevision || 0}|${lyrics.language}|${canManualSync}|${rows.length}|${trKey}|${activePlainIdx}`;
   if (listKey === stageState.plainListKey) return;
   stageState.plainListKey = listKey;
   listEl.replaceChildren();
@@ -361,7 +362,7 @@ function updateFrame(value = current, force = false) {
 
   const firstTok = nextTokens[0];
   const lastTok = nextTokens[nextTokens.length - 1];
-  const lineContentSig = `${lyrics.trackKey}|${idx}|${nextMainText}|${nextTokens.length}|${firstTok?.startMs ?? 0}|${lastTok?.endMs ?? 0}`;
+  const lineContentSig = `${lyrics.trackKey}|${lyrics.lyricsRevision || 0}|${idx}|${nextMainText}|${nextTokens.length}|${firstTok?.startMs ?? 0}|${lastTok?.endMs ?? 0}`;
 
   // Preserve existing token DOM nodes across duplicate broadcasts so lyrics never flash or rebuild mid-line!
   if (force || idx !== stageState.activeIdx || lineContentSig !== stageState.lineContentSig) {
@@ -496,9 +497,11 @@ function render(value) {
 
   const offsetMs = Number(value.lyricsOffsetMs) || 0;
   const offsetRev = Number(value.lyricsOffsetRev) || 0;
-  const offsetChanged = offsetMs !== lastOffsetMs || offsetRev !== lastOffsetRev;
+  const lyricsRev = Number(value.lyrics?.lyricsRevision) || 0;
+  const offsetChanged = offsetMs !== lastOffsetMs || offsetRev !== lastOffsetRev || lyricsRev !== lastLyricsRev;
   lastOffsetMs = offsetMs;
   lastOffsetRev = offsetRev;
+  lastLyricsRev = lyricsRev;
   const resetPill = $('stage-offset-reset');
   if (resetPill) {
     resetPill.textContent = formatOffsetBadge(offsetMs);
@@ -521,6 +524,7 @@ function render(value) {
   $('stage-toggle').disabled = !active || media.canToggle === false;
   $('stage-prev').disabled = !active || media.canPrevious === false;
   $('stage-next').disabled = !active || media.canNext === false;
+  if ($('stage-search')) $('stage-search').disabled = !active;
   $('stage-size').textContent = value.settings?.lyricsStageSize === 'medium' ? 'A+' : 'A-';
   $('stage-reset-pos').hidden = !value.hasStageOffset;
 
@@ -538,6 +542,10 @@ $('stage-lang')?.addEventListener('click', e => e.stopPropagation());
 $('stage-lang')?.addEventListener('change', async event => {
   event.stopPropagation();
   await window.lyricsStage.funAction({ mode: 'lyrics-lang', language: event.target.value });
+});
+$('stage-search')?.addEventListener('click', async e => {
+  e.stopPropagation();
+  await window.lyricsStage.funAction({ mode: 'lyrics-open-picker' });
 });
 $('stage-size')?.addEventListener('click', async e => { e.stopPropagation(); await window.lyricsStage.toggleSize(); });
 $('stage-reset-pos')?.addEventListener('click', async e => { e.stopPropagation(); await window.lyricsStage.resetPosition(); });

@@ -164,5 +164,17 @@
     '打开 Antigravity 文档': 'Open Antigravity docs', '来源页面暂未打开，请重试': 'Could not open the link. Please try again.',
     '观察截止 · 待确认': '5h window resets in', '观察窗口已过 · 待确认': '5h window refreshed', '已到观察时间 · 待确认': '5h window refreshed',
     '窗口已刷新': 'Window refreshed',
+    '手动搜词 / 切换歌词版本': 'Search or switch lyrics version',
+    '输入歌名 / 歌手换词…': 'Search song or artist…',
+    '搜索替换歌词': 'Search replacement lyrics',
+    '搜索': 'Search',
+    '自动': 'Auto',
+    '恢复自动匹配歌词': 'Restore automatic lyrics matching',
+    '返回歌词': 'Back to lyrics',
+    '🔍 正在全网检索多语言歌词…': '🔍 Searching global lyrics…',
+    '暂未找到候选歌词，换个关键词试试喵': 'No matching lyrics found — try another keyword',
+    '该候选暂无可用歌词，请换一条试试': 'No lyrics available for this entry — try another',
+    '🎵 已切换歌词：{title}': '🎵 Switched lyrics: {title}',
+    '✨ 已恢复自动匹配歌词': '✨ Restored automatic lyrics matching',
   });
 })();

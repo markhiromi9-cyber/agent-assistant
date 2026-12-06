@@ -28,8 +28,9 @@ const { TypingRhythmService, demoTyping } = require('./typing-rhythm.cjs');
 const { OcrService, demoOcr } = require('./ocr-service.cjs');
 const { TranslateService } = require('./translate-service.cjs');
 const { BeatDetectorService, demoBeat } = require('./beat-service.cjs');
-const { LyricsService, LYRICS_LANGUAGES, demoLyrics } = require('./lyrics-service.cjs');
+const { LyricsService, LYRICS_LANGUAGES, demoLyrics, cleanQueryTitle } = require('./lyrics-service.cjs');
 const { LyricsOffsetStore } = require('./lyrics-offset-store.cjs');
+const { LyricsOverrideStore } = require('./lyrics-override-store.cjs');
 const { FullscreenMonitor, rectsIntersect } = require('./fullscreen-monitor.cjs');
 const { ColorPickerHistory, demoColors } = require('./color-picker-history.cjs');
 
@@ -46,7 +47,24 @@ let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
 
-let widget, settingsWindow, chatWindow, laserWindow, snipWindow, colorPickerWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, beatService, lyricsService, lyricsOffsetStore, fullscreenMonitor, colorPickerHistory, clipboardManager, typingService, ocrService, translateService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, demoBeatTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let widget, settingsWindow, chatWindow, laserWindow, snipWindow, colorPickerWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, beatService, lyricsService, lyricsOffsetStore, lyricsOverrideStore, fullscreenMonitor, colorPickerHistory, clipboardManager, typingService, ocrService, translateService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, demoBeatTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let lyricsSearchTokens = new Map();
+let lyricsSearchRevBySender = new Map();
+let lyricsSearchRev = 0;
+let lyricsSelectRev = 0;
+let lyricsSearchAbort = null;
+let lastMediaTrackGen = -1;
+function invalidateLyricsSearchTokens(webContentsId = null) {
+  if (webContentsId == null) {
+    lyricsSearchTokens.clear();
+    lyricsSearchRevBySender.clear();
+    return;
+  }
+  for (const [tok, meta] of lyricsSearchTokens.entries()) {
+    if (meta.webContentsId === webContentsId) lyricsSearchTokens.delete(tok);
+  }
+  lyricsSearchRevBySender.delete(webContentsId);
+}
 let demoMediaState = demoMedia();
 let demoLyricsState = demoLyrics('bilingual');
 let demoLyricsOffsets = new Map();
@@ -315,7 +333,7 @@ function lyricsStagePayloadSig(p) {
     p.settings?.language, p.settings?.lyricsStageSize, p.settings?.lyricsLang, p.hasStageOffset,
     p.activeCharacterId, p.characterUrl, p.lyricsOffsetMs || 0, p.lyricsOffsetRev || 0,
     m.active, m.status, m.title, m.artist, m.durationMs, m.positionMs, m.lastUpdatedUtcMs, m.playbackRate, m.hasTimeline, m.trackGeneration, m.canToggle, m.canNext, m.canPrevious,
-    l.status, l.trackKey, l.synced, l.provider, l.language, l.translating, Array.isArray(l.rows) ? l.rows.length : 0, trSig,
+    l.status, l.trackKey, l.synced, l.isWordTimed === true, l.manualOverride === true, l.hasOverride === true, l.lyricsRevision || 0, l.provider, l.language, l.translating, Array.isArray(l.rows) ? l.rows.length : 0, trSig,
   ]);
 }
 function resetLyricsStageNativeCache() {
@@ -1981,7 +1999,7 @@ function secureWindow(win) {
   win.webContents.on('will-navigate', event => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
 }
-async function handleFunCommand(input = {}) {
+async function handleFunCommand(input = {}, ctx = {}) {
   if (!funEngine) throw new Error(t('娱乐引擎尚未就绪'));
   const mode = String(input.mode || input.type || '');
   switch (mode) {
@@ -2270,6 +2288,200 @@ async function handleFunCommand(input = {}) {
       }
       return { ok: true, lyrics: currentLyrics() };
     }
+    case 'lyrics-open-picker': {
+      const m = currentMedia();
+      if (!m?.active) return { ok: false };
+      dismissLyricsStageSession({ notify: true });
+      sendFunEvent({
+        kind: 'open-lyrics-picker',
+        switchPage: 'lyrics',
+        suggestedQuery: cleanQueryTitle(m.title || '') || m.title || '',
+      });
+      return { ok: true };
+    }
+    case 'lyrics-search': {
+      if (!ctx.senderWebContentsId) return { ok: false, error: 'untrusted' };
+      const m = currentMedia();
+      if (!m?.active) return { ok: false, items: [] };
+      const key = currentRecordingKey(m);
+      if (!key) return { ok: false, items: [] };
+      const genMatches = input.trackGeneration === undefined || Number(input.trackGeneration) === Number(m.trackGeneration);
+      const keyMatches = !input.recordingKey || input.recordingKey === key;
+      if (!genMatches || !keyMatches) return { ok: false, stale: true, items: [] };
+
+      const query = String(input.query ?? '').trim().slice(0, 140) || cleanQueryTitle(m.title || '') || m.title || '';
+      if (!query) return { ok: false, items: [] };
+
+      const now = Date.now();
+      for (const [tok, meta] of lyricsSearchTokens.entries()) {
+        if (now > meta.expiresAt) lyricsSearchTokens.delete(tok);
+      }
+      // Invalidate any prior picker tokens issued to this sender so superseded choices cannot replay!
+      invalidateLyricsSearchTokens(ctx.senderWebContentsId);
+      if (lyricsSearchAbort) {
+        try { lyricsSearchAbort.abort(); } catch {}
+      }
+      const abortCtrl = new AbortController();
+      lyricsSearchAbort = abortCtrl;
+      const mySearchRev = ++lyricsSearchRev;
+      lyricsSearchRevBySender.set(ctx.senderWebContentsId, mySearchRev);
+
+      let rawItems = [];
+      if (demoMode) {
+        rawItems = [
+          {
+            provider: 'kugou',
+            providerTrackId: 'demo-krc-1',
+            providerLyricId: '',
+            title: query,
+            artist: m.artist || 'Starcat Radio',
+            album: m.album || 'Midnight Commits',
+            durationMs: m.durationMs || 196_000,
+            synced: true,
+            badge: '酷狗 KRC',
+            durationMatch: true,
+            keyword: `${m.artist || ''} - ${query}`,
+          },
+          {
+            provider: 'lrclib',
+            providerTrackId: '999001',
+            providerLyricId: '',
+            title: `${query} (Short Cut)`,
+            artist: m.artist || 'Starcat Radio',
+            album: 'Single',
+            durationMs: 169_000,
+            synced: true,
+            badge: 'LRCLIB',
+            durationMatch: false,
+            keyword: `${m.artist || ''} - ${query}`,
+          },
+        ];
+      } else if (lyricsService) {
+        rawItems = await lyricsService.searchCandidates(query, {
+          durationMs: Number(m.durationMs) || 0,
+          artistHint: m.artist || '',
+          signal: abortCtrl.signal,
+        });
+      }
+
+      if (lyricsSearchAbort === abortCtrl) lyricsSearchAbort = null;
+      if (mySearchRev !== lyricsSearchRev || lyricsSearchRevBySender.get(ctx.senderWebContentsId) !== mySearchRev || currentRecordingKey(currentMedia()) !== key || Number(currentMedia().trackGeneration) !== Number(m.trackGeneration)) {
+        return { ok: false, stale: true, items: [] };
+      }
+
+      const items = [];
+      const expiresAt = Date.now() + 10 * 60 * 1000;
+      for (const cand of rawItems.slice(0, 16)) {
+        const token = crypto.randomBytes(12).toString('hex');
+        lyricsSearchTokens.set(token, {
+          webContentsId: ctx.senderWebContentsId,
+          recordingKey: key,
+          trackGeneration: Number(m.trackGeneration) || 0,
+          searchRev: mySearchRev,
+          candidate: cand,
+          expiresAt,
+        });
+        while (lyricsSearchTokens.size > 96) {
+          const oldest = lyricsSearchTokens.keys().next().value;
+          lyricsSearchTokens.delete(oldest);
+        }
+        items.push({
+          token,
+          title: cand.title,
+          artist: cand.artist,
+          album: cand.album,
+          durationMs: cand.durationMs,
+          provider: cand.provider,
+          badge: cand.badge,
+          synced: cand.synced,
+          durationMatch: cand.durationMatch === true,
+        });
+      }
+      return { ok: true, query, recordingKey: key, trackGeneration: m.trackGeneration, items };
+    }
+    case 'lyrics-select': {
+      if (!ctx.senderWebContentsId) return { ok: false, error: 'untrusted' };
+      const token = typeof input.token === 'string' ? input.token.trim() : '';
+      const entry = token ? lyricsSearchTokens.get(token) : null;
+      const latestSenderRev = lyricsSearchRevBySender.get(ctx.senderWebContentsId);
+      if (!entry || Date.now() > entry.expiresAt || entry.webContentsId !== ctx.senderWebContentsId || entry.searchRev !== latestSenderRev) {
+        return { ok: false, error: 'expired-token' };
+      }
+      const m = currentMedia();
+      const key = currentRecordingKey(m);
+      if (!m?.active || !key || entry.recordingKey !== key || Number(entry.trackGeneration) !== Number(m.trackGeneration)) {
+        return { ok: false, stale: true };
+      }
+      // Consume redeemed token immediately so duplicate/delayed clicks cannot replay!
+      lyricsSearchTokens.delete(token);
+      const mySelectRev = ++lyricsSelectRev;
+      if (demoMode) {
+        invalidateLyricsSearchTokens(ctx.senderWebContentsId);
+        const base = demoLyrics(settings.lyricsLang);
+        demoLyricsState = {
+          ...base,
+          provider: entry.candidate.provider === 'kugou' ? 'kugou-krc' : entry.candidate.provider,
+          manualOverride: true,
+          hasOverride: true,
+          lyricsRevision: (demoLyricsState.lyricsRevision || 1) + 1,
+          title: entry.candidate.title || base.title,
+        };
+        broadcastWidgetState();
+        sendFunEvent({ kind: 'lyrics-select', notice: t('🎵 已切换歌词：{title}', { title: entry.candidate.title || m.title }) });
+        return { ok: true, recordingKey: key, lyricsRevision: demoLyricsState.lyricsRevision, lyrics: currentLyrics() };
+      }
+      if (!lyricsService) return { ok: false };
+      const res = await lyricsService.applyCandidateSelection(entry.candidate, {
+        recordingKey: key,
+        title: m.title,
+        artist: m.artist,
+        durationMs: Number(m.durationMs) || 0,
+        persist: true,
+        isStillCurrent: () => mySelectRev === lyricsSelectRev &&
+          currentRecordingKey(currentMedia()) === key &&
+          Number(currentMedia().trackGeneration) === Number(entry.trackGeneration),
+      });
+      if (!res?.ok) return res || { ok: false, error: 'lyric-unavailable' };
+      invalidateLyricsSearchTokens(ctx.senderWebContentsId);
+      broadcastWidgetState();
+      if (currentRecordingKey(currentMedia()) === key) {
+        sendFunEvent({ kind: 'lyrics-select', notice: t('🎵 已切换歌词：{title}', { title: entry.candidate.title || m.title }) });
+      }
+      return { ok: true, recordingKey: res.recordingKey, lyricsRevision: res.lyricsRevision, lyrics: res.lyrics };
+    }
+    case 'lyrics-override-clear': {
+      const m = currentMedia();
+      if (!m?.active) return { ok: false };
+      const key = currentRecordingKey(m);
+      if (!key) return { ok: false };
+      const genMatches = input.trackGeneration === undefined || Number(input.trackGeneration) === Number(m.trackGeneration);
+      const keyMatches = !input.recordingKey || input.recordingKey === key;
+      if (!genMatches || !keyMatches) return { ok: false, stale: true };
+      if (ctx.senderWebContentsId) invalidateLyricsSearchTokens(ctx.senderWebContentsId);
+      else invalidateLyricsSearchTokens(null);
+      lyricsSelectRev += 1;
+      if (demoMode) {
+        demoLyricsState = { ...demoLyrics(settings.lyricsLang), manualOverride: false, hasOverride: false, lyricsRevision: (demoLyricsState.lyricsRevision || 1) + 1 };
+        broadcastWidgetState();
+        return { ok: true, lyrics: currentLyrics() };
+      }
+      if (lyricsOverrideStore) {
+        try {
+          lyricsOverrideStore.delete(key);
+        } catch {
+          return { ok: false, error: 'save-failed' };
+        }
+      }
+      if (lyricsService) {
+        lyricsService.cache.delete(key);
+        lyricsService.cache.delete(`${m.title}||${m.artist || ''}`);
+        lyricsService.current.trackKey = '';
+        await lyricsService.syncForMedia(m, settings.lyricsLang);
+      }
+      broadcastWidgetState();
+      sendFunEvent({ kind: 'lyrics-select', notice: t('✨ 已恢复自动匹配歌词') });
+      return { ok: true, lyrics: currentLyrics() };
+    }
     case 'lyrics-offset-nudge': {
       const m = currentMedia();
       if (!m?.active) return { ok: false, lyricsOffsetMs: 0 };
@@ -2480,7 +2692,10 @@ function setupIpc() {
     if (demoMode) return demoWeather(settings.weatherUnit);
     return weatherService ? await weatherService.refresh({ force: true }) : currentWeather();
   });
-  handle('fun-action', (_event, payload) => handleFunCommand(payload || {}));
+  handle('fun-action', (event, payload) => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) throw new Error(t('无效窗口'));
+    return handleFunCommand(payload || {}, { senderWebContentsId: event.sender.id });
+  });
   handle('lyrics-stage-state', () => lyricsStagePayload());
   handle('lyrics-stage-open', () => {
     openLyricsStageSession({ notify: true });
@@ -2767,6 +2982,7 @@ else {
       },
     });
     lyricsOffsetStore = new LyricsOffsetStore({ dataDir: demoMode ? null : dataDir });
+    lyricsOverrideStore = new LyricsOverrideStore({ dataDir: demoMode ? null : dataDir });
     colorPickerHistory = new ColorPickerHistory({
       onUpdate: () => { if (!quitting && widget && !widget.isDestroyed()) broadcastWidgetState(); },
     });
@@ -2811,6 +3027,7 @@ else {
       });
       lyricsService = new LyricsService({
         translateService,
+        overrideStore: lyricsOverrideStore,
         onUpdate: () => {
           if (!quitting && widget && !widget.isDestroyed()) broadcastWidgetState();
         },
@@ -2819,6 +3036,15 @@ else {
         intervalMs: 2200,
         isEnabled: () => !quitting && settings.musicSync !== false,
         onUpdate: m => {
+          const gen = Number(m?.trackGeneration) || 0;
+          if (gen !== lastMediaTrackGen) {
+            lastMediaTrackGen = gen;
+            invalidateLyricsSearchTokens(null);
+            if (lyricsSearchAbort) {
+              try { lyricsSearchAbort.abort(); } catch {}
+              lyricsSearchAbort = null;
+            }
+          }
           const isPlaying = settings.musicSync !== false && m?.status === 'playing';
           beatService?.setActive(isPlaying);
           void lyricsService?.syncForMedia(settings.musicSync !== false ? m : { active: false }, settings.lyricsLang);
@@ -3032,6 +3258,9 @@ app.on('before-quit', event => {
   vitalsMonitor?.close();
   mediaService?.close();
   beatService?.close();
+  try { lyricsSearchAbort?.abort(); } catch {}
+  lyricsSearchAbort = null;
+  lyricsService?._abortActiveLookup?.();
   clipboardManager?.close();
   typingService?.close();
   fullscreenMonitor?.close();

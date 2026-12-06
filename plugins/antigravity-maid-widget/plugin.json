@@ -1,8 +1,8 @@
 {
   "name": "antigravity-maid-widget",
   "displayName": "Agent 助手 (Agent Assistant)",
-  "version": "2.0.0",
-  "description": "Control and play with your local Agent 助手 desktop companion (12-band WASAPI FFT live audio spectrum, KuGou native .krc word-by-word karaoke & embedded translations, per-recording lyrics timing offset nudger, Smart Fullscreen Do-Not-Disturb auto-hide, Ctrl+Alt+C 15x15 pixel screen color picker, 640x188 floating artistic karaoke stage, Windows native OCR & translation, Antigravity + Codex sync).",
+  "version": "2.1.0",
+  "description": "Control and play with your local Agent 助手 desktop companion (Universal multi-language lyrics engine across NetEase/KuGou KRC/QQ Music/LRCLIB/Lyrics.ovh with manual search & pinned overrides, 12-band WASAPI FFT live audio spectrum, per-recording lyrics offset nudger, Smart Fullscreen DND, Ctrl+Alt+C 15x15 pixel screen color picker, 640x188 floating artistic karaoke stage, Windows native OCR & translation, Antigravity + Codex sync).",
   "logo": "assets/logo.png",
   "suggestedPrompts": [
     "Draw today's coding fortune with my Starcat maid widget",
