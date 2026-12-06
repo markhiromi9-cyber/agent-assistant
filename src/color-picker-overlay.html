@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>屏幕取色器</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0; width: 100%; height: 100%; overflow: hidden;
+      background: transparent; cursor: crosshair;
+      font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    }
+    #screen-canvas {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      display: block; pointer-events: none;
+    }
+    #hint {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+      padding: 7px 16px; border-radius: 999px;
+      background: rgba(18, 15, 36, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #f6f3ff; font-size: 13px; font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+      pointer-events: none; white-space: nowrap;
+      backdrop-filter: blur(8px);
+    }
+    #loupe {
+      position: fixed; left: -999px; top: -999px;
+      width: 168px; border-radius: 14px;
+      background: rgba(18, 15, 36, 0.94);
+      border: 1.5px solid rgba(255, 255, 255, 0.3);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+      padding: 8px; pointer-events: none;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .loupe-grid-wrap {
+      position: relative; width: 150px; height: 150px;
+      border-radius: 8px; overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: #111;
+    }
+    #loupe-canvas {
+      display: block; width: 150px; height: 150px;
+      image-rendering: pixelated;
+    }
+    .loupe-info {
+      display: flex; align-items: center; gap: 7px;
+    }
+    #swatch {
+      width: 24px; height: 24px; border-radius: 6px; flex: none;
+      border: 1.5px solid rgba(255, 255, 255, 0.55);
+      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+    }
+    .loupe-text {
+      min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px;
+    }
+    #code-primary {
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 13px; font-weight: 700; color: #fff;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    #code-secondary {
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 10.5px; color: rgba(226, 220, 255, 0.78);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="screen-canvas"></canvas>
+  <div id="hint">🎨 左键单击取色并复制 · Tab 切换 HEX / RGB / HSL · 方向键微调 1px · 右键 / Esc 取消</div>
+  <div id="loupe" aria-hidden="true">
+    <div class="loupe-grid-wrap">
+      <canvas id="loupe-canvas" width="150" height="150"></canvas>
+    </div>
+    <div class="loupe-info">
+      <span id="swatch"></span>
+      <div class="loupe-text">
+        <span id="code-primary">#000000</span>
+        <span id="code-secondary">rgb(0, 0, 0)</span>
+      </div>
+    </div>
+  </div>
+  <script>
+    'use strict';
+    const screenCanvas = document.getElementById('screen-canvas');
+    const screenCtx = screenCanvas.getContext('2d', { willReadFrequently: true });
+    const loupeEl = document.getElementById('loupe');
+    const loupeCanvas = document.getElementById('loupe-canvas');
+    const loupeCtx = loupeCanvas.getContext('2d');
+    const swatchEl = document.getElementById('swatch');
+    const primaryEl = document.getElementById('code-primary');
+    const secondaryEl = document.getElementById('code-secondary');
+    const hintEl = document.getElementById('hint');
+
+    const FORMATS = ['hex', 'rgb', 'hsl'];
+    let formatIdx = 0;
+    let imgData = null;
+    let imgW = 0;
+    let imgH = 0;
+    let curPx = 0;
+    let curPy = 0;
+    let curClientX = 0;
+    let curClientY = 0;
+    let committed = false;
+    let activeSample = { r: 0, g: 0, b: 0 };
+
+    function toHex(r, g, b) {
+      return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+    function toHsl(r, g, b) {
+      const rn = r / 255, gn = g / 255, bn = b / 255;
+      const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn), d = max - min;
+      const l = (max + min) / 2;
+      let h = 0, s = 0;
+      if (d !== 0) {
+        s = d / (1 - Math.abs(2 * l - 1));
+        if (max === rn) h = ((gn - bn) / d) % 6;
+        else if (max === gn) h = (bn - rn) / d + 2;
+        else h = (rn - gn) / d + 4;
+        h = Math.round(h * 60);
+        if (h < 0) h += 360;
+      }
+      return `hsl(${h}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`;
+    }
+
+    function readPixel(px, py) {
+      if (!imgData || imgW <= 0 || imgH <= 0) return { r: 0, g: 0, b: 0 };
+      const x = Math.max(0, Math.min(imgW - 1, px));
+      const y = Math.max(0, Math.min(imgH - 1, py));
+      const off = (y * imgW + x) * 4;
+      return { r: imgData.data[off], g: imgData.data[off + 1], b: imgData.data[off + 2] };
+    }
+
+    function renderLoupe() {
+      if (!imgData || imgW <= 0 || imgH <= 0) return;
+      const sample = readPixel(curPx, curPy);
+      activeSample = sample;
+      const hex = toHex(sample.r, sample.g, sample.b);
+      const rgb = `rgb(${sample.r}, ${sample.g}, ${sample.b})`;
+      const hsl = toHsl(sample.r, sample.g, sample.b);
+      const fmt = FORMATS[formatIdx];
+
+      swatchEl.style.background = hex;
+      primaryEl.textContent = fmt === 'rgb' ? rgb : fmt === 'hsl' ? hsl : hex;
+      secondaryEl.textContent = fmt === 'hex' ? `${rgb} · (${curPx},${curPy})` : `${hex} · (${curPx},${curPy})`;
+
+      // Draw crisp 15x15 pixel grid (10px per source pixel on 150x150 canvas) centered on (curPx, curPy)
+      const cells = 15;
+      const half = 7;
+      const cellPx = 10;
+      loupeCtx.imageSmoothingEnabled = false;
+      loupeCtx.fillStyle = '#0e0c18';
+      loupeCtx.fillRect(0, 0, 150, 150);
+
+      for (let dy = -half; dy <= half; dy++) {
+        for (let dx = -half; dx <= half; dx++) {
+          const sx = curPx + dx;
+          const sy = curPy + dy;
+          if (sx < 0 || sx >= imgW || sy < 0 || sy >= imgH) continue;
+          const off = (sy * imgW + sx) * 4;
+          loupeCtx.fillStyle = `rgb(${imgData.data[off]},${imgData.data[off + 1]},${imgData.data[off + 2]})`;
+          loupeCtx.fillRect((dx + half) * cellPx, (dy + half) * cellPx, cellPx, cellPx);
+        }
+      }
+      // Subtle pixel grid + bright center target cell
+      loupeCtx.strokeStyle = 'rgba(255,255,255,0.14)';
+      loupeCtx.lineWidth = 1;
+      for (let i = 1; i < cells; i++) {
+        const pos = i * cellPx + 0.5;
+        loupeCtx.beginPath(); loupeCtx.moveTo(pos, 0); loupeCtx.lineTo(pos, 150); loupeCtx.stroke();
+        loupeCtx.beginPath(); loupeCtx.moveTo(0, pos); loupeCtx.lineTo(150, pos); loupeCtx.stroke();
+      }
+      const cPos = half * cellPx;
+      loupeCtx.strokeStyle = '#ffffff';
+      loupeCtx.lineWidth = 2;
+      loupeCtx.strokeRect(cPos + 1, cPos + 1, cellPx - 2, cellPx - 2);
+      loupeCtx.strokeStyle = '#000000';
+      loupeCtx.lineWidth = 1;
+      loupeCtx.strokeRect(cPos - 0.5, cPos - 0.5, cellPx + 1, cellPx + 1);
+
+      // Keep loupe safely inside viewport away from cursor
+      const lw = 168, lh = 204, margin = 18;
+      let lx = curClientX + 22;
+      let ly = curClientY + 22;
+      if (lx + lw + margin > window.innerWidth) lx = curClientX - lw - 22;
+      if (ly + lh + margin > window.innerHeight) ly = curClientY - lh - 22;
+      lx = Math.max(8, Math.min(window.innerWidth - lw - 8, lx));
+      ly = Math.max(8, Math.min(window.innerHeight - lh - 8, ly));
+      loupeEl.style.left = `${Math.round(lx)}px`;
+      loupeEl.style.top = `${Math.round(ly)}px`;
+    }
+
+    function updateFromClientPoint(clientX, clientY) {
+      curClientX = clientX;
+      curClientY = clientY;
+      if (imgW <= 0 || imgH <= 0) return;
+      const rect = screenCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      // Map overlay-local coordinates strictly through the displayed bitmap rectangle, floor & clamp once
+      curPx = Math.max(0, Math.min(imgW - 1, Math.floor(((clientX - rect.left) / rect.width) * imgW)));
+      curPy = Math.max(0, Math.min(imgH - 1, Math.floor(((clientY - rect.top) / rect.height) * imgH)));
+      renderLoupe();
+    }
+
+    function submitCurrent() {
+      if (committed || !imgData) return;
+      committed = true;
+      window.colorPicker.commit({
+        r: activeSample.r,
+        g: activeSample.g,
+        b: activeSample.b,
+        format: FORMATS[formatIdx],
+        px: curPx,
+        py: curPy,
+      });
+    }
+
+    window.colorPicker.onInit(data => {
+      if (data?.lang === 'en') {
+        hintEl.textContent = '🎨 Click to copy color · Tab HEX/RGB/HSL · Arrow keys ±1px · Right-click / Esc cancel';
+      }
+      if (!data?.imageUrl) return;
+      const img = new Image();
+      img.onerror = () => window.colorPicker.cancel();
+      img.onload = () => {
+        imgW = img.naturalWidth;
+        imgH = img.naturalHeight;
+        screenCanvas.width = imgW;
+        screenCanvas.height = imgH;
+        screenCtx.drawImage(img, 0, 0);
+        imgData = screenCtx.getImageData(0, 0, imgW, imgH);
+        updateFromClientPoint(
+          Number.isFinite(data.initialClientX) ? data.initialClientX : window.innerWidth / 2,
+          Number.isFinite(data.initialClientY) ? data.initialClientY : window.innerHeight / 2,
+        );
+      };
+      img.src = data.imageUrl;
+    });
+
+    window.addEventListener('pointermove', e => updateFromClientPoint(e.clientX, e.clientY));
+    window.addEventListener('pointerdown', e => {
+      if (e.button === 2) { window.colorPicker.cancel(); return; }
+      if (e.button !== 0) return;
+      updateFromClientPoint(e.clientX, e.clientY);
+      submitCurrent();
+    });
+    window.addEventListener('contextmenu', e => { e.preventDefault(); window.colorPicker.cancel(); });
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); window.colorPicker.cancel(); return; }
+      if (e.key === 'Tab' || e.key === ' ') {
+        e.preventDefault();
+        formatIdx = (formatIdx + 1) % FORMATS.length;
+        renderLoupe();
+        return;
+      }
+      if (e.key === 'Enter') { e.preventDefault(); submitCurrent(); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); curPx = Math.max(0, curPx - 1); renderLoupe(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); curPx = Math.min(imgW - 1, curPx + 1); renderLoupe(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); curPy = Math.max(0, curPy - 1); renderLoupe(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); curPy = Math.min(imgH - 1, curPy + 1); renderLoupe(); }
+    });
+  </script>
+</body>
+</html>

@@ -41,6 +41,7 @@
           <strong id="media-title" class="media-title" data-i18n="暂无正在播放的音乐">暂无正在播放的音乐</strong>
         </div>
         <div id="media-artist" class="media-artist" data-i18n="打开网易云 / QQ音乐 / Spotify 即可联动">打开网易云 / QQ音乐 / Spotify 即可联动</div>
+        <div id="media-spectrum" class="media-spectrum" aria-label="12 段实时频谱" data-i18n-aria-label="12 段实时频谱" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div class="fun-btn-row media-controls">
           <button id="media-prev" class="fun-btn media-ctrl-btn" type="button" title="上一首" data-i18n-title="上一首" aria-label="上一首" data-i18n-aria-label="上一首">⏮</button>
           <button id="media-toggle" class="fun-btn fun-btn-primary media-ctrl-btn media-play-btn" type="button" title="播放 / 暂停" data-i18n-title="播放 / 暂停" aria-label="播放 / 暂停" data-i18n-aria-label="播放 / 暂停">▶</button>
@@ -124,6 +125,7 @@
           <button id="ocr-snip-btn" class="fun-btn fun-btn-primary" type="button" title="框选屏幕取字 (Ctrl+Alt+O)" data-i18n-title="框选屏幕取字 (Ctrl+Alt+O)" data-i18n="📸 截屏">📸 截屏</button>
           <button id="ocr-snip-tr-btn" class="fun-btn" type="button" title="框选屏幕取字并翻译 (Ctrl+Alt+T)" data-i18n-title="框选屏幕取字并翻译 (Ctrl+Alt+T)" data-i18n="🌐 截译">🌐 截译</button>
           <button id="ocr-clip-btn" class="fun-btn" type="button" title="翻译当前剪贴板文本或图片" data-i18n-title="翻译当前剪贴板文本或图片" data-i18n="📋 译剪贴板">📋 译剪贴板</button>
+          <button id="color-pick-btn" class="fun-btn" type="button" title="屏幕像素取色 (Ctrl+Alt+C)" data-i18n-title="屏幕像素取色 (Ctrl+Alt+C)" data-i18n="🎨 取色">🎨 取色</button>
         </div>
         <div id="ocr-result" class="ocr-result">
           <div id="ocr-empty" class="ocr-empty" data-i18n="按 Ctrl+Alt+O 框选截屏取字，或 Ctrl+Alt+T 截屏直译">按 Ctrl+Alt+O 框选截屏取字，或 Ctrl+Alt+T 截屏直译</div>
@@ -131,6 +133,7 @@
           <div id="ocr-source" class="ocr-source" hidden></div>
           <div id="ocr-translated" class="ocr-translated" hidden></div>
         </div>
+        <div id="color-swatches" class="color-swatches" hidden aria-label="🎨 最近取色" data-i18n-aria-label="🎨 最近取色"></div>
         <div class="ocr-footer">
           <button id="ocr-copy-src" class="clip-clear-btn" type="button" data-i18n="复制原文">复制原文</button>
           <button id="ocr-do-tr" class="clip-clear-btn" type="button" data-i18n="🌐 翻译">🌐 翻译</button>
@@ -247,6 +250,11 @@
           <option value="ko">한국어</option>
           <option value="romaji" data-i18n="罗马音">罗马音</option>
         </select>
+        <span class="singing-offset-group">
+          <button id="singing-offset-minus" class="singing-ctrl singing-offset-btn" type="button" title="提前歌词 0.5 秒（按住 Shift 调 2 秒）" data-i18n-title="提前歌词 0.5 秒（按住 Shift 调 2 秒）" aria-label="提前歌词 0.5 秒（按住 Shift 调 2 秒）" data-i18n-aria-label="提前歌词 0.5 秒（按住 Shift 调 2 秒）">-0.5</button>
+          <button id="singing-offset-reset" class="singing-ctrl singing-offset-pill" type="button" title="歌词时间校准（点击归零；正值表示延后歌词）" data-i18n-title="歌词时间校准（点击归零；正值表示延后歌词）" aria-label="歌词校准归零" data-i18n-aria-label="歌词校准归零">⏱</button>
+          <button id="singing-offset-plus" class="singing-ctrl singing-offset-btn" type="button" title="延后歌词 0.5 秒（按住 Shift 调 2 秒）" data-i18n-title="延后歌词 0.5 秒（按住 Shift 调 2 秒）" aria-label="延后歌词 0.5 秒（按住 Shift 调 2 秒）" data-i18n-aria-label="延后歌词 0.5 秒（按住 Shift 调 2 秒）">+0.5</button>
+        </span>
         <button id="singing-back" class="singing-ctrl singing-back" type="button" title="返回普通气泡" data-i18n-title="返回普通气泡" aria-label="返回普通气泡" data-i18n-aria-label="返回普通气泡">↩</button>
       </div>
     </div>

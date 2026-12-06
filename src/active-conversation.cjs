@@ -44,7 +44,8 @@ class ActiveConversationDetector {
         if (stat.isFile() && stat.size <= 128 * 1024) {
           const state = JSON.parse(fs.readFileSync(file, 'utf8'));
           if (validId(state?.conversationId)) {
-            const hookTs = Date.parse(state.updatedAt) || stat.mtimeMs;
+            const parsedTs = Date.parse(state.updatedAt);
+            const hookTs = Number.isFinite(parsedTs) ? Math.max(parsedTs, stat.mtimeMs) : stat.mtimeMs;
             bestHook = {
               status: 'ready',
               threadId: state.conversationId,

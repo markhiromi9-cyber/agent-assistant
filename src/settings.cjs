@@ -20,6 +20,7 @@ const DEFAULTS = Object.freeze({
   petParticles: true,
   fileEater: true,
   idleSleep: true,
+  fullscreenAutoHide: true,
   musicSync: true,
   lyricsLang: 'bilingual',
   autoLyricsBubble: true,
@@ -77,7 +78,7 @@ function sanitize(input = {}) {
   if (typeof input.chatModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(input.chatModel)) s.chatModel = input.chatModel;
   if (['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(input.chatReasoningEffort)) s.chatReasoningEffort = input.chatReasoningEffort;
   if (typeof input.chatApiKey === 'string') s.chatApiKey = input.chatApiKey.trim().slice(0, 256);
-  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'petParticles', 'fileEater', 'idleSleep', 'musicSync', 'autoLyricsBubble', 'clipboardHistory', 'typingRhythm', 'ocrAutoTranslate', 'codexEnabled', 'autoWander', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
+  for (const key of ['alwaysOnTop', 'clickThrough', 'sound', 'petParticles', 'fileEater', 'idleSleep', 'fullscreenAutoHide', 'musicSync', 'autoLyricsBubble', 'clipboardHistory', 'typingRhythm', 'ocrAutoTranslate', 'codexEnabled', 'autoWander', 'autoStart', 'followAntigravity', 'stayInAntigravityWindow', 'peekAtCorners', 'showBubble', 'mirror']) {
     if (typeof input[key] === 'boolean') s[key] = input[key];
   }
   if (['bilingual', 'original', 'zh-CN', 'en', 'ja', 'ko', 'romaji'].includes(input.lyricsLang)) s.lyricsLang = input.lyricsLang;

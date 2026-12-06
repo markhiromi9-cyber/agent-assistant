@@ -77,8 +77,26 @@ button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
 .stage-eq.is-playing i:nth-child(3){animation-delay:.36s}
 @keyframes stageEq{0%,100%{height:4px}50%{height:13px}}
 .stage-track{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.stage-krc-badge{flex:none;font-size:11px;line-height:1;color:var(--stage-ornament);text-shadow:0 0 8px var(--stage-rim-1);opacity:.92}
 
-.stage-body{flex:1;width:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 6px 4px;overflow:hidden}
+.stage-spectrum{
+  position:absolute;left:50%;bottom:3px;transform:translateX(-50%);
+  width:256px;height:28px;z-index:0;pointer-events:none;
+  display:grid;grid-template-columns:repeat(12,1fr);align-items:end;gap:10px;
+  padding:0 6px;opacity:.46;transition:opacity .22s ease;
+}
+.stage-root.is-compact .stage-spectrum{width:220px;height:24px;gap:8px}
+.stage-card:hover .stage-spectrum,
+.stage-card:focus-within .stage-spectrum,
+.stage-card.is-dock-pinned .stage-spectrum{opacity:.14}
+.stage-spectrum i{
+  display:block;width:100%;height:100%;border-radius:3px 3px 1px 1px;
+  background:linear-gradient(180deg,var(--stage-rim-1) 0%,var(--stage-rim-2) 65%,color-mix(in srgb,var(--stage-rim-2) 25%,transparent) 100%);
+  transform-origin:50% 100%;transform:scaleY(.08);will-change:transform;
+  box-shadow:0 0 8px color-mix(in srgb,var(--stage-rim-1) 42%,transparent);
+}
+
+.stage-body{position:relative;z-index:1;flex:1;width:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 6px 4px;overflow:hidden}
 .stage-empty{font-size:19px;line-height:1.45;font-weight:750;color:var(--stage-sub);max-width:540px;text-align:center;text-shadow:0 2px 5px rgba(10,8,24,.5)}
 .stage-karaoke{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
 .stage-karaoke.is-entering{animation:stageLineIn .24s cubic-bezier(.22,.82,.35,1)}
@@ -130,23 +148,32 @@ button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
 .stage-plain-row:hover,.stage-plain-row.is-active{background:rgba(255,255,255,.18);color:var(--stage-sung)}
 
 .stage-dock{
-  position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);
-  display:flex;align-items:center;justify-content:center;gap:6px;
-  padding:3px 10px;border-radius:999px;
-  background:rgba(14,10,32,.78);border:1px solid rgba(255,255,255,.24);
+  position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);z-index:2;
+  display:flex;align-items:center;justify-content:center;gap:5px;
+  padding:3px 9px;border-radius:999px;
+  background:rgba(14,10,32,.82);border:1px solid rgba(255,255,255,.24);
   backdrop-filter:blur(8px);
   opacity:0;pointer-events:none;transition:opacity .18s ease;
+  max-width:calc(100% - 16px);white-space:nowrap;
 }
 .stage-card:hover .stage-dock,
 .stage-card:focus-within .stage-dock,
 .stage-card.is-dock-pinned .stage-dock{opacity:1;pointer-events:auto}
 .stage-ctrl{
-  min-width:26px;height:22px;padding:0 6px;border-radius:999px;
-  color:rgba(248,244,255,.94);font-size:12px;line-height:1;font-weight:750;
+  min-width:25px;height:22px;padding:0 5px;border-radius:999px;
+  color:rgba(248,244,255,.94);font-size:11.5px;line-height:1;font-weight:750;
   display:inline-grid;place-items:center;transition:background .14s;
 }
 .stage-ctrl:hover:not(:disabled){background:rgba(255,255,255,.22)}
 .stage-ctrl:disabled{opacity:.38;cursor:default}
+.stage-offset-group{
+  display:inline-flex;align-items:center;gap:1px;
+  padding:0 2px;border-radius:999px;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);
+}
+.stage-offset-btn{min-width:28px;height:20px;padding:0 4px;font-size:10.5px;font-variant-numeric:tabular-nums}
+.stage-offset-pill{min-width:24px;height:20px;padding:0 5px;font-size:10.5px;font-variant-numeric:tabular-nums;color:rgba(235,228,255,.82)}
+.stage-offset-pill.is-nonzero{color:var(--stage-ornament);background:rgba(255,226,150,.16)}
 .stage-lang{
   height:22px;padding:0 6px;border-radius:999px;border:1px solid rgba(255,255,255,.24);
   background:rgba(255,255,255,.14);color:#fff;font:inherit;font-size:11.5px;font-weight:750;cursor:pointer;
@@ -155,4 +182,5 @@ button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
 
 @media (prefers-reduced-motion:reduce){
   .stage-karaoke.is-entering,.stage-eq.is-playing i{animation:none!important}
+  .stage-spectrum{display:none!important}
 }

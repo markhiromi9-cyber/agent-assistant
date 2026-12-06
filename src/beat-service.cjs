@@ -30,52 +30,185 @@ using System.Threading;
 [Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"), ComImport] class MaidMMDeviceEnumeratorCom {}
 [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMaidMMDeviceEnumerator {
-  int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
-  int GetDefaultAudioEndpoint(int dataFlow, int role, out IMaidMMDevice ppEndpoint);
+  [PreserveSig] int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IntPtr ppDevices);
+  [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMaidMMDevice ppEndpoint);
 }
 [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMaidMMDevice {
-  int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+  [PreserveSig] int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
 }
 [Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMaidAudioClient {
-  int Initialize(int ShareMode, uint StreamFlags, long hnsBufferDuration, long hnsPeriodicity, IntPtr pFormat, IntPtr AudioSessionGuid);
-  int GetBufferSize(out uint pNumBufferFrames);
-  int GetStreamLatency(out long phnsLatency);
-  int GetCurrentPadding(out uint pNumPaddingFrames);
-  int IsFormatSupported(int ShareMode, IntPtr pFormat, out IntPtr ppClosestMatch);
-  int GetMixFormat(out IntPtr ppDeviceFormat);
-  int GetDevicePeriod(out long phnsDefaultDevicePeriod, out long phnsMinimumDevicePeriod);
-  int Start();
-  int Stop();
-  int Reset();
-  int SetEventHandle(IntPtr eventHandle);
-  int GetService(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+  [PreserveSig] int Initialize(int ShareMode, uint StreamFlags, long hnsBufferDuration, long hnsPeriodicity, IntPtr pFormat, IntPtr AudioSessionGuid);
+  [PreserveSig] int GetBufferSize(out uint pNumBufferFrames);
+  [PreserveSig] int GetStreamLatency(out long phnsLatency);
+  [PreserveSig] int GetCurrentPadding(out uint pNumPaddingFrames);
+  [PreserveSig] int IsFormatSupported(int ShareMode, IntPtr pFormat, out IntPtr ppClosestMatch);
+  [PreserveSig] int GetMixFormat(out IntPtr ppDeviceFormat);
+  [PreserveSig] int GetDevicePeriod(out long phnsDefaultDevicePeriod, out long phnsMinimumDevicePeriod);
+  [PreserveSig] int Start();
+  [PreserveSig] int Stop();
+  [PreserveSig] int Reset();
+  [PreserveSig] int SetEventHandle(IntPtr eventHandle);
+  [PreserveSig] int GetService(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
 }
 [Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMaidAudioCaptureClient {
-  int GetBuffer(out IntPtr ppData, out uint pNumFramesToRead, out uint pdwFlags, out ulong pu64DevicePosition, out ulong pu64QPCPosition);
-  int ReleaseBuffer(uint NumFramesRead);
-  int GetNextPacketSize(out uint pNumFramesInNextPacket);
+  [PreserveSig] int GetBuffer(out IntPtr ppData, out uint pNumFramesToRead, out uint pdwFlags, out ulong pu64DevicePosition, out ulong pu64QPCPosition);
+  [PreserveSig] int ReleaseBuffer(uint NumFramesRead);
+  [PreserveSig] int GetNextPacketSize(out uint pNumFramesInNextPacket);
 }
 [Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IMaidAudioMeterInformation {
-  int GetPeakValue(out float pfPeak);
+  [PreserveSig] int GetPeakValue(out float pfPeak);
 }
 
 public static class MaidBeatEngine {
   static readonly Guid IID_IAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
   static readonly Guid IID_IAudioCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
   static readonly Guid IID_IAudioMeterInformation = new Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064");
+  static readonly Guid KSDATAFORMAT_SUBTYPE_PCM = new Guid("00000001-0000-0010-8000-00aa00389b71");
+  static readonly Guid KSDATAFORMAT_SUBTYPE_IEEE_FLOAT = new Guid("00000003-0000-0010-8000-00aa00389b71");
 
   const int HOP_MS = 10;          // 100 Hz flux analysis rate
   const int FLUX_HIST = 800;      // 8.0 seconds for BPM autocorrelation
   const int MED_WIN = 150;        // 1.5 seconds adaptive median + MAD window
+  const int NUM_BANDS = 12;
 
   static double[] fluxRing = new double[FLUX_HIST];
   static int fluxHead = 0;
   static int fluxCount = 0;
   static double[] scratch = new double[MED_WIN];
+
+  // Dynamically sized power-of-2 Hann-windowed FFT so 45-95 Hz resolves accurately across 8 kHz - 192 kHz
+  static int fftN = 2048;
+  static double[] fftRing = new double[2048];
+  static int fftHead = 0;
+  static double[] hannWin = new double[2048];
+  static double[] fftRe = new double[2048];
+  static double[] fftIm = new double[2048];
+  static double[] smoothBands = new double[NUM_BANDS];
+  static readonly double[] BAND_EDGES_HZ = new double[] { 45, 95, 160, 260, 420, 680, 1080, 1700, 2650, 4100, 6300, 9600, 14500 };
+  static int[] bandBinLo = new int[NUM_BANDS];
+  static int[] bandBinHi = new int[NUM_BANDS];
+  static bool spectrumReady = false;
+
+  static MaidBeatEngine() {
+    ConfigureBandBins(48000);
+  }
+
+  static void ConfigureBandBins(int sampleRate) {
+    int safeRate = Math.Max(8000, sampleRate);
+    int nextN = safeRate <= 24000 ? 1024 : safeRate <= 50000 ? 2048 : safeRate <= 100000 ? 4096 : 8192;
+    if (fftN != nextN || fftRing.Length != nextN) {
+      fftN = nextN;
+      fftRing = new double[fftN];
+      hannWin = new double[fftN];
+      fftRe = new double[fftN];
+      fftIm = new double[fftN];
+      fftHead = 0;
+    }
+    for (int i = 0; i < fftN; i++) {
+      hannWin[i] = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / (fftN - 1)));
+    }
+    double binHz = (double)safeRate / fftN;
+    double nyquist = safeRate * 0.5;
+    int maxBin = (fftN / 2) - 1;
+    for (int b = 0; b < NUM_BANDS; b++) {
+      double fLo = BAND_EDGES_HZ[b];
+      double fHi = Math.Min(BAND_EDGES_HZ[b + 1], nyquist);
+      // Bands starting at or above Nyquist have zero physical bins -> remain empty (0.0)
+      if (fLo >= nyquist || fHi <= fLo) {
+        bandBinLo[b] = -1;
+        bandBinHi[b] = -1;
+        continue;
+      }
+      int lo = Math.Max(1, (int)Math.Ceiling(fLo / binHz));
+      int hi = Math.Min(maxBin, (int)Math.Floor(fHi / binHz));
+      if (lo > hi) {
+        int nearest = (int)Math.Round(((fLo + fHi) * 0.5) / binHz);
+        double nearestHz = nearest * binHz;
+        if (nearest >= 1 && nearest <= maxBin && nearestHz >= fLo * 0.8 && nearestHz <= fHi * 1.2) {
+          lo = nearest;
+          hi = nearest;
+        } else {
+          lo = -1;
+          hi = -1;
+        }
+      }
+      bandBinLo[b] = lo;
+      bandBinHi[b] = hi;
+    }
+  }
+
+  static void ComputeSpectrumBands(bool silent) {
+    if (!spectrumReady) return;
+    if (silent) {
+      for (int b = 0; b < NUM_BANDS; b++) smoothBands[b] *= 0.65;
+      return;
+    }
+    int n = fftN;
+    int mask = n - 1;
+    for (int i = 0; i < n; i++) {
+      int idx = (fftHead + i) & mask;
+      fftRe[i] = fftRing[idx] * hannWin[i];
+      fftIm[i] = 0.0;
+    }
+    // In-place radix-2 Cooley-Tukey FFT (size = fftN)
+    for (int i = 1, j = 0; i < n; i++) {
+      int bit = n >> 1;
+      for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        double tr = fftRe[i]; fftRe[i] = fftRe[j]; fftRe[j] = tr;
+      }
+    }
+    for (int len = 2; len <= n; len <<= 1) {
+      double ang = -2.0 * Math.PI / len;
+      double wlenRe = Math.Cos(ang), wlenIm = Math.Sin(ang);
+      int half = len >> 1;
+      for (int i = 0; i < n; i += len) {
+        double wRe = 1.0, wIm = 0.0;
+        for (int j = 0; j < half; j++) {
+          int uIdx = i + j;
+          int vIdx = uIdx + half;
+          double uRe = fftRe[uIdx], uIm = fftIm[uIdx];
+          double vRe = fftRe[vIdx] * wRe - fftIm[vIdx] * wIm;
+          double vIm = fftRe[vIdx] * wIm + fftIm[vIdx] * wRe;
+          fftRe[uIdx] = uRe + vRe;
+          fftIm[uIdx] = uIm + vIm;
+          fftRe[vIdx] = uRe - vRe;
+          fftIm[vIdx] = uIm - vIm;
+          double nextWRe = wRe * wlenRe - wIm * wlenIm;
+          wIm = wRe * wlenIm + wIm * wlenRe;
+          wRe = nextWRe;
+        }
+      }
+    }
+    double normScale = 2.0 / n;
+    for (int b = 0; b < NUM_BANDS; b++) {
+      int lo = bandBinLo[b];
+      int hi = bandBinHi[b];
+      if (lo < 1 || hi < lo) {
+        smoothBands[b] *= 0.65;
+        continue;
+      }
+      double sumSq = 0.0;
+      int cnt = Math.Max(1, hi - lo + 1);
+      for (int k = lo; k <= hi; k++) {
+        double mag = Math.Sqrt(fftRe[k] * fftRe[k] + fftIm[k] * fftIm[k]) * normScale;
+        sumSq += mag * mag;
+      }
+      double rms = Math.Sqrt(sumSq / cnt);
+      // Gentle perceptual tilt so highs are visually balanced with bass
+      double tilt = 1.0 + b * 0.22;
+      double raw = Math.Log(1.0 + rms * 28.0 * tilt) / Math.Log(1.0 + 18.0);
+      if (double.IsNaN(raw) || double.IsInfinity(raw)) raw = 0.0;
+      raw = Math.Max(0.0, Math.Min(1.0, raw));
+      double alpha = raw > smoothBands[b] ? 0.62 : 0.26;
+      smoothBands[b] = smoothBands[b] * (1.0 - alpha) + raw * alpha;
+    }
+  }
 
   static double lp1 = 0, lp2 = 0, hp1 = 0, prevIn = 0;
   static double prevBassLog = 0, prevMidLog = 0;
@@ -104,6 +237,10 @@ public static class MaidBeatEngine {
     fluxHead = 0;
     fluxCount = 0;
     Array.Clear(fluxRing, 0, fluxRing.Length);
+    Array.Clear(fftRing, 0, fftRing.Length);
+    Array.Clear(smoothBands, 0, smoothBands.Length);
+    fftHead = 0;
+    spectrumReady = false;
     confidence = 0;
     periodicity = 0;
     phaseTrim = 0;
@@ -113,10 +250,23 @@ public static class MaidBeatEngine {
   }
 
   static void EmitJson(string mode, double energy, double onsetStrength, bool isOnset, long nowMs) {
+    bool isSilent = (nowMs - lastSoundMs > 600);
+    string bandsJson = "null";
+    if (mode == "loopback" && spectrumReady) {
+      ComputeSpectrumBands(isSilent);
+      var sb = new System.Text.StringBuilder(96);
+      sb.Append('[');
+      for (int b = 0; b < NUM_BANDS; b++) {
+        if (b > 0) sb.Append(',');
+        sb.Append(smoothBands[b].ToString("F3", CultureInfo.InvariantCulture));
+      }
+      sb.Append(']');
+      bandsJson = sb.ToString();
+    }
     double rate = Math.Max(0.8, (bpm / 60.0) + phaseTrim);
     string line = string.Format(
       CultureInfo.InvariantCulture,
-      "{{\"mode\":\"{0}\",\"bpm\":{1:F1},\"rate\":{2:F4},\"beat\":{3:F4},\"gen\":{4},\"confidence\":{5:F3},\"energy\":{6:F3},\"onset\":{7:F3},\"hit\":{8},\"silent\":{9},\"ts\":{10}}}",
+      "{{\"mode\":\"{0}\",\"bpm\":{1:F1},\"rate\":{2:F4},\"beat\":{3:F4},\"gen\":{4},\"confidence\":{5:F3},\"energy\":{6:F3},\"onset\":{7:F3},\"hit\":{8},\"silent\":{9},\"bands\":{10},\"ts\":{11}}}",
       mode,
       bpm,
       rate,
@@ -126,7 +276,8 @@ public static class MaidBeatEngine {
       energy,
       onsetStrength,
       isOnset ? "true" : "false",
-      (nowMs - lastSoundMs > 600) ? "true" : "false",
+      isSilent ? "true" : "false",
+      bandsJson,
       DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
     );
     Console.Out.WriteLine(line);
@@ -256,7 +407,7 @@ public static class MaidBeatEngine {
       bpm = bpm * 0.88 + est * 0.12;
     }
 
-    if ((isOnset && (nowMs - lastEmitMs) >= 65) || (nowMs - lastEmitMs) >= 85) {
+    if ((isOnset && (nowMs - lastEmitMs) >= 40) || (nowMs - lastEmitMs) >= 45) {
       lastEmitMs = nowMs;
       EmitJson(mode, smoothEnergy, isOnset ? onsetStrength : 0.0, isOnset, nowMs);
     }
@@ -310,16 +461,26 @@ public static class MaidBeatEngine {
           RunMeterFallback(dev, sw);
           continue;
         }
-        short tag = Marshal.ReadInt16(fmtPtr, 0);
+        ushort tag = (ushort)Marshal.ReadInt16(fmtPtr, 0);
         int channels = Math.Max(1, (int)Marshal.ReadInt16(fmtPtr, 2));
         int sampleRate = Math.Max(8000, Marshal.ReadInt32(fmtPtr, 4));
-        short bits = Marshal.ReadInt16(fmtPtr, 14);
-        bool isFloat32 = (bits == 32 && (tag == 3 || tag == -2));
-        bool isInt16 = (bits == 16 && (tag == 1 || tag == -2));
+        int blockAlign = Math.Max(1, (int)Marshal.ReadInt16(fmtPtr, 12));
+        int bits = (int)Marshal.ReadInt16(fmtPtr, 14);
+        int cbSize = (int)Marshal.ReadInt16(fmtPtr, 16);
+        bool isExtensible = (tag == 0xFFFE && cbSize >= 22);
+        Guid subFormat = Guid.Empty;
+        if (isExtensible) {
+          byte[] gBytes = new byte[16];
+          Marshal.Copy(IntPtr.Add(fmtPtr, 24), gBytes, 0, 16);
+          subFormat = new Guid(gBytes);
+        }
+        bool isFloat32 = (bits == 32 && blockAlign >= channels * 4 && (tag == 3 || (isExtensible && subFormat == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT)));
+        bool isInt32 = (bits == 32 && blockAlign >= channels * 4 && (tag == 1 || (isExtensible && subFormat == KSDATAFORMAT_SUBTYPE_PCM)));
+        bool isInt16 = (bits == 16 && blockAlign >= channels * 2 && (tag == 1 || (isExtensible && subFormat == KSDATAFORMAT_SUBTYPE_PCM)));
 
         // AUDCLNT_SHAREMODE_SHARED = 0, AUDCLNT_STREAMFLAGS_LOOPBACK = 0x00020000
         int hr = client.Initialize(0, 0x00020000u, 1000000L, 0L, fmtPtr, IntPtr.Zero);
-        if (hr != 0 || (!isFloat32 && !isInt16)) {
+        if (hr != 0 || (!isFloat32 && !isInt32 && !isInt16)) {
           RunMeterFallback(dev, sw);
           continue;
         }
@@ -337,6 +498,8 @@ public static class MaidBeatEngine {
 
         backoffMs = 300;
         ResetFilters();
+        ConfigureBandBins(sampleRate);
+        spectrumReady = true;
         int hopTarget = Math.Max(64, (sampleRate * HOP_MS) / 1000);
         // 1-pole cascade lowpass (~175 Hz) and gentle highpass (~35 Hz)
         double rcLp = 1.0 / (2.0 * Math.PI * 175.0);
@@ -345,7 +508,9 @@ public static class MaidBeatEngine {
         double alphaHp = rcHp / (rcHp + 1.0 / sampleRate);
 
         float[] floatBuf = new float[0];
+        int[] intBuf = new int[0];
         short[] shortBuf = new short[0];
+        double[] monoBuf = new double[0];
 
         while (true) {
           uint pkt = 0;
@@ -369,73 +534,76 @@ public static class MaidBeatEngine {
             IntPtr data; uint frames; uint flags; ulong dp, qpc;
             int hrBuf = cap.GetBuffer(out data, out frames, out flags, out dp, out qpc);
             if (hrBuf != 0) break;
+            int nFrames = (int)frames;
+            bool silentFlag = (flags & 2u) != 0 || nFrames <= 0;
+            // Copy samples out and release WASAPI buffer BEFORE any DSP/FFT/stdout I/O!
             try {
-              bool silentFlag = (flags & 2u) != 0;
-              int nFrames = (int)frames;
-              if (silentFlag || nFrames <= 0) {
-                for (int f = 0; f < nFrames; f++) {
-                  hopSamples++;
-                  if (hopSamples >= hopTarget) {
-                    ProcessFluxFrame(0, 0, 0, sw.ElapsedMilliseconds, (double)hopSamples / sampleRate, "loopback");
-                    bassAcc = midAcc = fullAcc = 0;
-                    hopSamples = 0;
-                  }
-                }
-              } else if (isFloat32) {
+              if (!silentFlag) {
+                if (monoBuf.Length < nFrames) monoBuf = new double[nFrames];
                 int needed = nFrames * channels;
-                if (floatBuf.Length < needed) floatBuf = new float[needed];
-                Marshal.Copy(data, floatBuf, 0, needed);
-                for (int f = 0; f < nFrames; f++) {
-                  double mono = 0;
-                  int off = f * channels;
-                  for (int c = 0; c < channels; c++) mono += floatBuf[off + c];
-                  mono /= channels;
-                  hp1 = alphaHp * (hp1 + mono - prevIn);
-                  prevIn = mono;
-                  lp1 += alphaLp * (hp1 - lp1);
-                  lp2 += alphaLp * (lp1 - lp2);
-                  double bass = lp2;
-                  double mid = hp1 - lp2;
-                  bassAcc += bass * bass;
-                  midAcc += mid * mid;
-                  fullAcc += hp1 * hp1;
-                  hopSamples++;
-                  if (hopSamples >= hopTarget) {
-                    double inv = 1.0 / hopSamples;
-                    ProcessFluxFrame(Math.Sqrt(bassAcc * inv), Math.Sqrt(midAcc * inv), Math.Sqrt(fullAcc * inv), sw.ElapsedMilliseconds, (double)hopSamples / sampleRate, "loopback");
-                    bassAcc = midAcc = fullAcc = 0;
-                    hopSamples = 0;
+                if (isFloat32) {
+                  if (floatBuf.Length < needed) floatBuf = new float[needed];
+                  Marshal.Copy(data, floatBuf, 0, needed);
+                  for (int f = 0; f < nFrames; f++) {
+                    double m = 0; int off = f * channels;
+                    for (int c = 0; c < channels; c++) m += floatBuf[off + c];
+                    monoBuf[f] = m / channels;
                   }
-                }
-              } else {
-                int needed = nFrames * channels;
-                if (shortBuf.Length < needed) shortBuf = new short[needed];
-                Marshal.Copy(data, shortBuf, 0, needed);
-                for (int f = 0; f < nFrames; f++) {
-                  double mono = 0;
-                  int off = f * channels;
-                  for (int c = 0; c < channels; c++) mono += shortBuf[off + c] / 32768.0;
-                  mono /= channels;
-                  hp1 = alphaHp * (hp1 + mono - prevIn);
-                  prevIn = mono;
-                  lp1 += alphaLp * (hp1 - lp1);
-                  lp2 += alphaLp * (lp1 - lp2);
-                  double bass = lp2;
-                  double mid = hp1 - lp2;
-                  bassAcc += bass * bass;
-                  midAcc += mid * mid;
-                  fullAcc += hp1 * hp1;
-                  hopSamples++;
-                  if (hopSamples >= hopTarget) {
-                    double inv = 1.0 / hopSamples;
-                    ProcessFluxFrame(Math.Sqrt(bassAcc * inv), Math.Sqrt(midAcc * inv), Math.Sqrt(fullAcc * inv), sw.ElapsedMilliseconds, (double)hopSamples / sampleRate, "loopback");
-                    bassAcc = midAcc = fullAcc = 0;
-                    hopSamples = 0;
+                } else if (isInt32) {
+                  if (intBuf.Length < needed) intBuf = new int[needed];
+                  Marshal.Copy(data, intBuf, 0, needed);
+                  for (int f = 0; f < nFrames; f++) {
+                    double m = 0; int off = f * channels;
+                    for (int c = 0; c < channels; c++) m += intBuf[off + c] / 2147483648.0;
+                    monoBuf[f] = m / channels;
+                  }
+                } else {
+                  if (shortBuf.Length < needed) shortBuf = new short[needed];
+                  Marshal.Copy(data, shortBuf, 0, needed);
+                  for (int f = 0; f < nFrames; f++) {
+                    double m = 0; int off = f * channels;
+                    for (int c = 0; c < channels; c++) m += shortBuf[off + c] / 32768.0;
+                    monoBuf[f] = m / channels;
                   }
                 }
               }
             } finally {
               cap.ReleaseBuffer(frames);
+            }
+
+            if (silentFlag) {
+              for (int f = 0; f < nFrames; f++) {
+                fftRing[fftHead] = 0.0;
+                fftHead = (fftHead + 1) & (fftN - 1);
+                hopSamples++;
+                if (hopSamples >= hopTarget) {
+                  ProcessFluxFrame(0, 0, 0, sw.ElapsedMilliseconds, (double)hopSamples / sampleRate, "loopback");
+                  bassAcc = midAcc = fullAcc = 0;
+                  hopSamples = 0;
+                }
+              }
+            } else {
+              for (int f = 0; f < nFrames; f++) {
+                double mono = monoBuf[f];
+                fftRing[fftHead] = mono;
+                fftHead = (fftHead + 1) & (fftN - 1);
+                hp1 = alphaHp * (hp1 + mono - prevIn);
+                prevIn = mono;
+                lp1 += alphaLp * (hp1 - lp1);
+                lp2 += alphaLp * (lp1 - lp2);
+                double bass = lp2;
+                double mid = hp1 - lp2;
+                bassAcc += bass * bass;
+                midAcc += mid * mid;
+                fullAcc += hp1 * hp1;
+                hopSamples++;
+                if (hopSamples >= hopTarget) {
+                  double inv = 1.0 / hopSamples;
+                  ProcessFluxFrame(Math.Sqrt(bassAcc * inv), Math.Sqrt(midAcc * inv), Math.Sqrt(fullAcc * inv), sw.ElapsedMilliseconds, (double)hopSamples / sampleRate, "loopback");
+                  bassAcc = midAcc = fullAcc = 0;
+                  hopSamples = 0;
+                }
+              }
             }
             if (cap.GetNextPacketSize(out pkt) != 0) { pkt = 0; break; }
           }
@@ -474,6 +642,10 @@ function parseBeatPayload(raw) {
   const confidence = clamp(Number(raw.confidence), 0, 1, 0);
   const energy = clamp(Number(raw.energy), 0, 1, 0);
   const onset = clamp(Number(raw.onset), 0, 1, 0);
+  let bands = null;
+  if (Array.isArray(raw.bands) && raw.bands.length === 12) {
+    bands = raw.bands.map(v => Math.round(clamp(Number(v), 0, 1, 0) * 1000) / 1000);
+  }
   return {
     mode: typeof raw.mode === 'string' ? raw.mode : 'loopback',
     bpm: Math.round(bpm * 10) / 10,
@@ -485,6 +657,7 @@ function parseBeatPayload(raw) {
     onset,
     hit: raw.hit === true,
     silent: raw.silent === true,
+    bands,
     ts: Number.isFinite(Number(raw.ts)) ? Number(raw.ts) : Date.now(),
   };
 }
@@ -501,6 +674,7 @@ function demoBeat() {
     onset: 0.72,
     hit: true,
     silent: false,
+    bands: [0.76, 0.84, 0.68, 0.58, 0.64, 0.72, 0.54, 0.46, 0.52, 0.38, 0.31, 0.24],
     ts: Date.now(),
   };
 }
@@ -525,7 +699,7 @@ class BeatDetectorService {
     this.active = false;
     this.restarts = 0;
     this.restartTimer = null;
-    this.latest = { mode: 'idle', bpm: 0, beat: 0, confidence: 0, energy: 0, onset: 0, hit: false, silent: true, ts: 0 };
+    this.latest = { mode: 'idle', bpm: 0, beat: 0, confidence: 0, energy: 0, onset: 0, hit: false, silent: true, bands: null, ts: 0 };
   }
 
   snapshot() {
@@ -605,7 +779,7 @@ class BeatDetectorService {
       this._spawnWorker();
     } else {
       this._stopWorker();
-      this.latest = { mode: 'idle', bpm: 0, beat: 0, confidence: 0, energy: 0, onset: 0, hit: false, silent: true, ts: Date.now() };
+      this.latest = { mode: 'idle', bpm: 0, beat: 0, confidence: 0, energy: 0, onset: 0, hit: false, silent: true, bands: null, ts: Date.now() };
       this.onBeat(this.latest);
     }
     return this;

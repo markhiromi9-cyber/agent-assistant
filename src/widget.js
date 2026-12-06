@@ -1191,7 +1191,36 @@ const beatState = {
   lastFramePerfMs: 0,
   rafId: null,
   lastNoteAt: 0,
+  bandsTarget: new Float32Array(12),
+  bandsDisplay: new Float32Array(12),
+  hasBands: false,
 };
+
+function resetMediaSpectrum() {
+  const spec = $('media-spectrum');
+  if (!spec) return;
+  spec.classList.add('is-idle');
+  for (let i = 0; i < 12 && i < spec.children.length; i++) {
+    beatState.bandsDisplay[i] = 0;
+    spec.children[i].style.transform = 'scaleY(0.12)';
+  }
+}
+
+function paintMediaSpectrum(dt, freshLive) {
+  const spec = $('media-spectrum');
+  if (!spec || spec.hidden) return;
+  const active = freshLive && beatState.hasBands && !beatState.silent;
+  spec.classList.toggle('is-idle', !active);
+  for (let i = 0; i < 12 && i < spec.children.length; i++) {
+    const goal = active ? beatState.bandsTarget[i] : 0;
+    const cur = beatState.bandsDisplay[i];
+    const tau = goal > cur ? 0.045 : 0.14;
+    const next = cur + (goal - cur) * (1 - Math.exp(-dt / tau));
+    beatState.bandsDisplay[i] = next < 0.004 ? 0 : next;
+    const scale = 0.12 + beatState.bandsDisplay[i] * 0.88;
+    spec.children[i].style.transform = `scaleY(${scale.toFixed(3)})`;
+  }
+}
 
 function resetBeatStage() {
   const stage = $('beat-stage');
@@ -1227,6 +1256,16 @@ function handleBeatPacket(packet) {
   beatState.silent = packet.silent === true;
   beatState.hasLiveAudio = true;
   beatState.lastPacketPerfMs = nowPerf;
+  if (Array.isArray(packet.bands) && packet.bands.length === 12) {
+    beatState.hasBands = true;
+    for (let i = 0; i < 12; i++) {
+      const v = Number(packet.bands[i]);
+      beatState.bandsTarget[i] = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+    }
+  } else {
+    beatState.hasBands = false;
+    beatState.bandsTarget.fill(0);
+  }
 
   const beatPos = Number(packet.beat);
   const gen = Number.isFinite(Number(packet.gen)) ? Number(packet.gen) : 0;
@@ -1303,6 +1342,7 @@ function tickBeatFrame(nowPerf) {
     const rotDeg = -2.5 * beatState.gain * Math.cos(Math.PI * beatState.q);
     stage.style.setProperty('--beat-rot', `${rotDeg.toFixed(3)}deg`);
   }
+  paintMediaSpectrum(dt, freshLive);
   updateLyricsBpmBadge();
   beatState.rafId = requestAnimationFrame(tickBeatFrame);
 }
@@ -1323,6 +1363,7 @@ function syncBeatMotionLoop(active) {
     beatState.gain = 0;
     beatState.lastFramePerfMs = 0;
     resetBeatStage();
+    resetMediaSpectrum();
   }
   updateLyricsBpmBadge();
 }
@@ -1686,11 +1727,54 @@ function renderOcr(value) {
   if ($('ocr-copy-tr')) $('ocr-copy-tr').disabled = !hasTranslated;
 }
 
+function renderColorSwatches(value) {
+  const wrap = $('color-swatches');
+  if (!wrap) return;
+  const list = Array.isArray(value?.colors) ? value.colors : [];
+  if (!list.length) {
+    wrap.hidden = true;
+    wrap.replaceChildren();
+    return;
+  }
+  wrap.hidden = false;
+  wrap.replaceChildren();
+  const visible = list.slice(0, 8);
+  for (const item of visible) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'color-swatch-chip';
+    chip.style.background = item.hex;
+    chip.title = t('点击复制 {hex}', { hex: item.hex });
+    chip.setAttribute('aria-label', chip.title);
+    chip.addEventListener('click', async event => {
+      event.stopPropagation();
+      await window.maid.funAction?.({ mode: 'color-copy', hex: item.hex });
+      reveal();
+    });
+    wrap.append(chip);
+  }
+  const latest = visible[0];
+  if (latest?.hex) {
+    const hexBtn = document.createElement('button');
+    hexBtn.type = 'button';
+    hexBtn.className = 'color-swatch-hex';
+    hexBtn.textContent = latest.hex;
+    hexBtn.title = t('点击复制 {hex}', { hex: latest.hex });
+    hexBtn.addEventListener('click', async event => {
+      event.stopPropagation();
+      await window.maid.funAction?.({ mode: 'color-copy', hex: latest.hex });
+      reveal();
+    });
+    wrap.append(hexBtn);
+  }
+}
+
 function renderTools(value) {
   if (!value) return;
   renderClipboard(value);
   renderTyping(value);
   renderOcr(value);
+  renderColorSwatches(value);
 }
 
 for (const btn of document.querySelectorAll('[data-tools-tab]')) {
@@ -1718,6 +1802,10 @@ $('ocr-clip-btn')?.addEventListener('click', async event => {
   event.stopPropagation();
   await window.maid.funAction?.({ mode: 'ocr-translate', fromClipboard: true });
   reveal();
+});
+$('color-pick-btn')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({ mode: 'color-pick' });
 });
 $('ocr-do-tr')?.addEventListener('click', async event => {
   event.stopPropagation();
@@ -1813,6 +1901,8 @@ const lyricsClock = window.MaidLyricsClock.createLyricsClock();
 let lyricsRenderedKey = '';
 let lyricsActiveIdx = -99;
 let lyricsPlainListKey = '';
+let lastWidgetLyricsOffsetMs = 0;
+let lastWidgetLyricsOffsetRev = -1;
 
 const karaokeState = {
   lineContentSig: '',
@@ -1976,7 +2066,15 @@ function syncLyricsAnchor(value) {
 }
 
 function projectLyricsPositionMs(nowPerf = performance.now()) {
-  return lyricsClock.positionMs(nowPerf);
+  return lyricsClock.positionMs(nowPerf, Number(current?.lyricsOffsetMs) || 0);
+}
+
+function formatWidgetOffsetBadge(ms) {
+  const n = Math.round(Number(ms) || 0);
+  if (n === 0) return '⏱';
+  const sec = n / 1000;
+  const str = Number.isInteger(sec) ? String(sec) : sec.toFixed(1);
+  return `${sec > 0 ? '+' : ''}${str}s`;
 }
 
 function renderLyricsPlainList(lyrics, rows, canManualSync) {
@@ -1999,7 +2097,7 @@ function renderLyricsPlainList(lyrics, rows, canManualSync) {
     btn.addEventListener('click', event => {
       event.stopPropagation();
       if (canManualSync && row.timeMs >= 0) {
-        lyricsClock.setManualPosition(row.timeMs, i);
+        lyricsClock.setManualPosition(row.timeMs, i, Number(current?.lyricsOffsetMs) || 0);
         lyricsActiveIdx = -99;
         karaokeState.activeIdx = -99;
         karaokeState.lineContentSig = '';
@@ -2141,7 +2239,7 @@ function renderSingingPlainList(lyrics, rows, canManualSync) {
     btn.addEventListener('click', event => {
       event.stopPropagation();
       if (canManualSync && row.timeMs >= 0) {
-        lyricsClock.setManualPosition(row.timeMs, i);
+        lyricsClock.setManualPosition(row.timeMs, i, Number(current?.lyricsOffsetMs) || 0);
         lyricsActiveIdx = -99;
         karaokeState.activeIdx = -99;
         karaokeState.lineContentSig = '';
@@ -2366,12 +2464,56 @@ function renderLyrics(value, force = false) {
     if ($(id)) $(id).disabled = !active || media.canNext === false;
   }
 
+  const offsetMs = Number(value.lyricsOffsetMs) || 0;
+  const offsetRev = Number(value.lyricsOffsetRev) || 0;
+  const offsetChanged = offsetMs !== lastWidgetLyricsOffsetMs || offsetRev !== lastWidgetLyricsOffsetRev;
+  lastWidgetLyricsOffsetMs = offsetMs;
+  lastWidgetLyricsOffsetRev = offsetRev;
+  const singReset = $('singing-offset-reset');
+  if (singReset) {
+    singReset.textContent = formatWidgetOffsetBadge(offsetMs);
+    singReset.classList.toggle('is-nonzero', offsetMs !== 0);
+    singReset.disabled = !active || offsetMs === 0;
+  }
+  if ($('singing-offset-minus')) $('singing-offset-minus').disabled = !active;
+  if ($('singing-offset-plus')) $('singing-offset-plus').disabled = !active;
+
   syncBubbleSurface(value);
   updateLyricsBpmBadge();
-  updateSingingLyricsFrame(value, force);
-  updateSingingStage(value, force);
+  updateSingingLyricsFrame(value, force || offsetChanged);
+  updateSingingStage(value, force || offsetChanged);
   syncKaraokeLoop(playing);
 }
+
+$('singing-offset-minus')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({
+    mode: 'lyrics-offset-nudge',
+    deltaMs: event.shiftKey ? -2000 : -500,
+    trackGeneration: current?.media?.trackGeneration,
+    recordingKey: current?.media?.recordingKey || '',
+  });
+  reveal();
+});
+$('singing-offset-plus')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({
+    mode: 'lyrics-offset-nudge',
+    deltaMs: event.shiftKey ? 2000 : 500,
+    trackGeneration: current?.media?.trackGeneration,
+    recordingKey: current?.media?.recordingKey || '',
+  });
+  reveal();
+});
+$('singing-offset-reset')?.addEventListener('click', async event => {
+  event.stopPropagation();
+  await window.maid.funAction?.({
+    mode: 'lyrics-offset-reset',
+    trackGeneration: current?.media?.trackGeneration,
+    recordingKey: current?.media?.recordingKey || '',
+  });
+  reveal();
+});
 
 for (const selId of ['lyrics-lang', 'singing-lang']) {
   $(selId)?.addEventListener('click', event => event.stopPropagation());

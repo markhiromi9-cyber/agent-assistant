@@ -46,10 +46,14 @@ test('MediaService formats app names, parses payloads, and communicates with wor
     child.killed = false;
     child.kill = () => { child.killed = true; child.exitCode = 0; };
     child.stdin.on('data', chunk => {
-      const cmd = chunk.toString('utf8').trim();
+      const line = chunk.toString('utf8').trim();
+      const sep = line.indexOf(':');
+      const reqId = sep > 0 ? Number(line.slice(0, sep)) : null;
+      const cmd = sep > 0 ? line.slice(sep + 1) : line;
       if (cmd === 'toggle') playing = !playing;
       if (cmd === 'next') track = 'Song B';
       const resp = {
+        ...(Number.isInteger(reqId) ? { reqId } : {}),
         available: true,
         status: playing ? 'playing' : 'paused',
         title: track,

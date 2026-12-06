@@ -48,6 +48,7 @@ class AntigravityWindowMode {
     Object.assign(this, { widget, screen, getSize, platform, allowNativeChild, providerFactory, intervalMs, staleAfterMs, onStatus, onRecreate });
     this.provider = null; this.timer = null; this.staleTimers = new Set(); this.epoch = 0;
     this.hostId = null; this.statusKey = ''; this.closed = false; this.embedded = false; this.ownedLayerMode = false;
+    this.externalHidden = false;
     this.geometryReady = true; this.rendererLoaded = !widget.webContents?.on;
     this.nativeShown = false; this.lastProjected = null; this.raw = null; this.host = null;
     this.lastKnownAt = null;
@@ -88,7 +89,7 @@ class AntigravityWindowMode {
       },
       show: () => {
         if (this.enabled) this.visibility.update();
-        else { this.presence(true); widget.show(); widget.moveTop(); this.nativeShown = true; }
+        else if (!this.externalHidden) { this.presence(true); widget.show(); widget.moveTop(); this.nativeShown = true; }
       },
       hide: () => {
         if (this.enabled) this.visibility.update();
@@ -118,7 +119,7 @@ class AntigravityWindowMode {
     return { ready: this.rendererLoaded && this.geometryReady, quitting: this.closed,
       manuallyHidden: state?.manualHidden === true, standalone: !state?.enabled,
       // A child retains its visible style throughout the parent's OS animation.
-      desiredVisible: this.controller?.visible === true,
+      desiredVisible: this.controller?.visible === true && !this.externalHidden,
       host: { window: this.hostId, hostPid: host?.pid, hostAlive: !!host, embedded: this.nativeChild, visible: effective,
         attached: this.controller?.ownerReady === true,
         // A top-level widget repairs z-order directly in tick(). Sending its
@@ -493,6 +494,25 @@ class AntigravityWindowMode {
   refreshSize() { this.controller.refreshSize(); this.publish(); }
   show() { this.controller.setManualHidden(false); this.topmost.recover(); if (this.enabled) this.visibility.requestRecovery(); this.publish(); }
   hide() { this.controller.setManualHidden(true); this.publish(); }
+  setExternalHidden(hidden) {
+    const next = hidden === true;
+    if (this.externalHidden === next) return;
+    this.externalHidden = next;
+    if (this.enabled) {
+      this.publish();
+    } else if (!this.controller.manualHidden && !this.widget.isDestroyed?.()) {
+      if (next) {
+        this.presence(false);
+        this.widget.hide();
+        this.nativeShown = false;
+      } else {
+        this.presence(true);
+        this.widget.showInactive();
+        this.topmost.recover();
+        this.nativeShown = true;
+      }
+    }
+  }
   close() {
     if (this.closed) return;
     this.closed = true; this.epoch++; this.bindingRevision++; this.inputRevision++;

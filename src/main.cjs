@@ -27,8 +27,11 @@ const { ClipboardHistoryManager, demoClipboard } = require('./clipboard-history.
 const { TypingRhythmService, demoTyping } = require('./typing-rhythm.cjs');
 const { OcrService, demoOcr } = require('./ocr-service.cjs');
 const { TranslateService } = require('./translate-service.cjs');
-const { BeatDetectorService } = require('./beat-service.cjs');
+const { BeatDetectorService, demoBeat } = require('./beat-service.cjs');
 const { LyricsService, LYRICS_LANGUAGES, demoLyrics } = require('./lyrics-service.cjs');
+const { LyricsOffsetStore } = require('./lyrics-offset-store.cjs');
+const { FullscreenMonitor, rectsIntersect } = require('./fullscreen-monitor.cjs');
+const { ColorPickerHistory, demoColors } = require('./color-picker-history.cjs');
 
 app.setName('agent-assistant');
 const demoMode = process.argv.includes('--demo');
@@ -43,14 +46,24 @@ let settings = readSettings(settingsFile);
 i18n.setLocale(settings.language);
 let settingsRevision = 0;
 
-let widget, settingsWindow, chatWindow, laserWindow, snipWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, beatService, lyricsService, clipboardManager, typingService, ocrService, translateService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
+let widget, settingsWindow, chatWindow, laserWindow, snipWindow, colorPickerWindow, chatService, tray, source, weatherService, funEngine, vitalsMonitor, mediaService, beatService, lyricsService, lyricsOffsetStore, fullscreenMonitor, colorPickerHistory, clipboardManager, typingService, ocrService, translateService, wanderEngine, laserEngine, timer, codexPollTimer, hydrationTimer, agentActivityTimer, demoBeatTimer, controlServer, library, desktopMonitor, stopStateWatch, stateRefreshTimer;
 let demoMediaState = demoMedia();
 let demoLyricsState = demoLyrics('bilingual');
+let demoLyricsOffsets = new Map();
+let demoLyricsOffsetRev = 0;
+let demoColorItems = demoColors();
 let wasMusicPlaying = false;
 let demoClipboardItems = demoClipboard();
 let demoTypingState = demoTyping();
 let demoOcrState = demoOcr();
 let snipSession = null;
+let colorPickerSession = null;
+let activeCaptureKind = null;
+let activeCaptureToken = null;
+let clipboardWriteEpoch = 0;
+let fullscreenSuppressed = false;
+let fullscreenState = { fullscreen: false, monitorRect: null };
+let colorShortcutRegistered = true;
 let ocrState = {
   available: process.platform === 'win32',
   busy: false,
@@ -174,6 +187,60 @@ function currentLyrics() {
     hasNativeZh: false, hasRomaji: false, rows: [], translations: {}, error: '',
   };
 }
+function currentColors() {
+  if (demoMode) return demoColorItems.map(it => ({ ...it }));
+  return colorPickerHistory ? colorPickerHistory.snapshot() : [];
+}
+function currentRecordingKey(media = currentMedia()) {
+  if (!media?.active) return '';
+  if (typeof media.recordingKey === 'string' && media.recordingKey) return media.recordingKey;
+  return media.title ? `${media.appId || ''}||${media.title}||${media.artist || ''}` : '';
+}
+function currentLyricsOffsetMs(media = currentMedia()) {
+  const key = currentRecordingKey(media);
+  if (!key) return 0;
+  if (demoMode) return demoLyricsOffsets.get(key) || 0;
+  return lyricsOffsetStore ? lyricsOffsetStore.get(key) : 0;
+}
+function currentLyricsOffsetRev() {
+  return demoMode ? demoLyricsOffsetRev : (lyricsOffsetStore?.revision || 0);
+}
+function computeFullscreenSuppressed() {
+  if (demoMode || quitting || settings.fullscreenAutoHide === false) return false;
+  if (!fullscreenState?.fullscreen) return false;
+  if (activeCaptureKind) return false;
+  if (!fullscreenState.monitorRect) return true;
+  const wb = currentWidgetAnchorBounds();
+  if (!wb) return false;
+  const display = screen.getDisplayMatching(wb) || screen.getPrimaryDisplay();
+  const sf = display.scaleFactor || 1;
+  const dispPhys = typeof screen.dipToScreenRect === 'function'
+    ? screen.dipToScreenRect(null, display.bounds)
+    : {
+      x: Math.round(display.bounds.x * sf),
+      y: Math.round(display.bounds.y * sf),
+      width: Math.round(display.bounds.width * sf),
+      height: Math.round(display.bounds.height * sf),
+    };
+  return rectsIntersect(dispPhys, fullscreenState.monitorRect);
+}
+function syncEffectiveVisibility() {
+  const prevSuppressed = fullscreenSuppressed;
+  fullscreenSuppressed = computeFullscreenSuppressed();
+  if (fullscreenSuppressed && laserEngine?.active) {
+    setLaserMode(false, { silent: true });
+  }
+  if (windowMode) {
+    windowMode.setExternalHidden(fullscreenSuppressed);
+  } else if (widget && !widget.isDestroyed() && !widgetManuallyHidden) {
+    if (fullscreenSuppressed && widget.isVisible()) widget.hide();
+    else if (!fullscreenSuppressed && !widget.isVisible()) widget.showInactive();
+  }
+  syncLyricsStageWindow({ reposition: !fullscreenSuppressed, pushState: !fullscreenSuppressed });
+  if (prevSuppressed !== fullscreenSuppressed && !quitting && widget && !widget.isDestroyed() && !fullscreenSuppressed) {
+    widget.webContents.send('state', state());
+  }
+}
 function currentCodexMcp() {
   try { return codexMcpStatus({ codexHome: settings.codexHome || '' }); }
   catch { return { homeExists: false, installed: false, configPath: '', codexHome: '', cliAvailable: false }; }
@@ -192,16 +259,22 @@ function state() {
   const characters = library.list();
   const active = characters.find(item => item.id === settings.activeCharacterId && item.available) || characters.find(item => item.id === library.defaultId);
   const dock = cornerDockState();
+  const media = currentMedia();
   return {
     settings, settingsRevision, snapshot,
     weather: currentWeather(),
     fun: currentFun(),
     vitals: currentVitals(),
-    media: currentMedia(),
+    media,
     lyrics: currentLyrics(),
+    lyricsOffsetMs: currentLyricsOffsetMs(media),
+    lyricsOffsetRev: currentLyricsOffsetRev(),
     clipboard: currentClipboard(),
     typing: currentTyping(),
     ocr: currentOcr(),
+    colors: currentColors(),
+    colorShortcutRegistered,
+    fullscreenSuppressed,
     codexMcp: currentCodexMcp(),
     agentActivity,
     sleeping: isSleeping(),
@@ -221,10 +294,13 @@ function lyricsStagePayload() {
   const characters = library.list();
   const active = characters.find(item => item.id === settings.activeCharacterId && item.available) || characters.find(item => item.id === library.defaultId);
   const anchor = computeLyricsStageBounds();
+  const media = currentMedia();
   return {
     settings,
-    media: currentMedia(),
+    media,
     lyrics: currentLyrics(),
+    lyricsOffsetMs: currentLyricsOffsetMs(media),
+    lyricsOffsetRev: currentLyricsOffsetRev(),
     activeCharacterId: active.id,
     characterUrl: active.url,
     hasStageOffset: Boolean(settings.lyricsStageOffset && (settings.lyricsStageOffset.x || settings.lyricsStageOffset.y)),
@@ -237,7 +313,7 @@ function lyricsStagePayloadSig(p) {
   const trSig = Object.keys(l.translations || {}).map(k => `${k}:${Object.keys(l.translations[k] || {}).length}`).join(',');
   return JSON.stringify([
     p.settings?.language, p.settings?.lyricsStageSize, p.settings?.lyricsLang, p.hasStageOffset,
-    p.activeCharacterId, p.characterUrl,
+    p.activeCharacterId, p.characterUrl, p.lyricsOffsetMs || 0, p.lyricsOffsetRev || 0,
     m.active, m.status, m.title, m.artist, m.durationMs, m.positionMs, m.lastUpdatedUtcMs, m.playbackRate, m.hasTimeline, m.trackGeneration, m.canToggle, m.canNext, m.canPrevious,
     l.status, l.trackKey, l.synced, l.provider, l.language, l.translating, Array.isArray(l.rows) ? l.rows.length : 0, trSig,
   ]);
@@ -278,7 +354,7 @@ function reconcileLyricsPlaybackSession(media) {
   return { active, playing };
 }
 function desiredLyricsSurface() {
-  if (quitting || !widget || widget.isDestroyed() || widgetManuallyHidden || !widget.isVisible()) return 'normal';
+  if (quitting || !widget || widget.isDestroyed() || widgetManuallyHidden || fullscreenSuppressed || !widget.isVisible()) return 'normal';
   if (settings.showBubble === false || settings.musicSync === false) return 'normal';
   if (Array.isArray(settings.bubbleHiddenPages) && settings.bubbleHiddenPages.includes('lyrics')) return 'normal';
   const media = currentMedia();
@@ -723,6 +799,7 @@ function syncWindowMode() {
       allowNativeChild: false,
     });
     if (widgetManuallyHidden) windowMode.hide();
+    if (fullscreenSuppressed) windowMode.setExternalHidden(true);
   }
   windowMode?.configure(settings.stayInAntigravityWindow, { position: settings.position, alwaysOnTop: settings.alwaysOnTop });
 }
@@ -880,6 +957,10 @@ function updateSettings(patch) {
   if (Object.hasOwn(safe, 'clipboardHistory') && safe.clipboardHistory === false && clipboardManager) {
     clipboardManager.clear({ includePinned: true });
   }
+  if (Object.hasOwn(safe, 'fullscreenAutoHide') && !demoMode) {
+    fullscreenMonitor?.syncEnabled();
+    syncEffectiveVisibility();
+  }
   if (['chatApiKey','codexEnabled','codexHome'].some(key => Object.hasOwn(safe, key)) && chatService) {
     void chatService.listModels().catch(() => {});
   }
@@ -905,6 +986,7 @@ function updateTray() {
         { label: t('⏭ 下一首音乐'), click: () => void handleFunCommand({ mode: 'media', command: 'next' }) },
         { label: t('📸 区域截图取字 · Ctrl+Alt+O'), click: () => void startScreenOcr({ autoTranslate: false }) },
         { label: t('🌐 区域截图翻译 · Ctrl+Alt+T'), click: () => void startScreenOcr({ autoTranslate: true }) },
+        { label: colorShortcutRegistered ? t('🎨 屏幕取色 · Ctrl+Alt+C') : t('🎨 屏幕取色'), click: () => void startColorPicker() },
         { label: t('🐾 桌面自主漫步'), type: 'checkbox', checked: settings.autoWander, enabled: !settings.stayInAntigravityWindow, click: i => updateSettings({ autoWander: i.checked }) },
         { label: t('🔴 逗猫激光笔 · Ctrl+Alt+L'), type: 'checkbox', checked: currentLaser().active, click: i => setLaserMode(i.checked) },
         { label: t('庆祝撒花 ✨'), click: () => handleFunCommand({ mode: 'celebrate' }) },
@@ -912,6 +994,7 @@ function updateTray() {
     },
     { label: t('📸 区域截图取字 · Ctrl+Alt+O'), click: () => void startScreenOcr({ autoTranslate: false }) },
     { label: t('🌐 区域截图翻译 · Ctrl+Alt+T'), click: () => void startScreenOcr({ autoTranslate: true }) },
+    { label: colorShortcutRegistered ? t('🎨 屏幕取色 · Ctrl+Alt+C') : t('🎨 屏幕取色'), click: () => void startColorPicker() },
     { label: t('桌宠聊天'), click: openChatManager },
     { label: t('切换形象'), submenu: characterMenuItems() },
     { label: t('设置'), click: openSettings },
@@ -973,14 +1056,34 @@ async function importCharacterFiles(paths) {
   }
   return result;
 }
-function show() { widgetManuallyHidden = false; if (windowMode) windowMode.show(); else { widget.show(); widget.moveTop(); } broadcast(); }
-function hide() { if (laserEngine?.active) setLaserMode(false, { silent: true }); widgetManuallyHidden = true; if (windowMode) windowMode.hide(); else widget.hide(); broadcast(); }
-function resetPosition() {
+function show() {
+  widgetManuallyHidden = false;
+  fullscreenSuppressed = computeFullscreenSuppressed();
+  if (windowMode) {
+    windowMode.setExternalHidden(fullscreenSuppressed);
+    windowMode.show();
+  } else if (widget && !widget.isDestroyed() && !fullscreenSuppressed) {
+    widget.show();
+    widget.moveTop();
+  }
+  broadcast();
+}
+function hide() {
+  if (laserEngine?.active) setLaserMode(false, { silent: true });
+  widgetManuallyHidden = true;
+  if (windowMode) windowMode.hide();
+  else if (widget && !widget.isDestroyed()) widget.hide();
+  broadcast();
+}
+function resetPosition({ showWidget = true } = {}) {
   cancelPose(true); drag = null;
   if (windowMode?.enabled) {
     const area = windowMode.getArea(), size = dimensions();
     if (area) windowMode.moveTo(area.x + area.width - size.width, area.y + area.height - size.height);
-    settings.mirror = false; save(); show(); return;
+    settings.mirror = false; save();
+    if (showWidget) show();
+    else { syncEffectiveVisibility(); broadcast(); }
+    return;
   }
   const area = screen.getPrimaryDisplay().workArea;
   const size = dimensions();
@@ -988,7 +1091,9 @@ function resetPosition() {
   settings.mirror = false;
   lastWidgetBounds = { ...settings.position, ...size };
   widget.setBounds(lastWidgetBounds);
-  save(); show();
+  save();
+  if (showWidget) show();
+  else { syncEffectiveVisibility(); broadcast(); }
 }
 async function refresh({ manual = false } = {}) {
   if (manual && !demoMode && weatherService) {
@@ -1171,7 +1276,8 @@ function cleanupSnipFile(filePath) {
   try { fs.unlinkSync(filePath); } catch {}
 }
 
-function closeSnipWindow() {
+function closeSnipWindow(expectedToken = null) {
+  if (expectedToken && snipSession?.token !== expectedToken) return;
   if (snipWindow && !snipWindow.isDestroyed()) {
     try { snipWindow.destroy(); } catch {}
   }
@@ -1180,7 +1286,103 @@ function closeSnipWindow() {
     cleanupSnipFile(snipSession.tmpPath);
     snipSession.tmpPath = null;
   }
+  const releasedToken = snipSession?.token || expectedToken;
   snipSession = null;
+  if (activeCaptureKind === 'ocr' && (!releasedToken || activeCaptureToken === releasedToken)) {
+    activeCaptureKind = null;
+    activeCaptureToken = null;
+  }
+}
+
+function closeColorPickerWindow(expectedToken = null) {
+  if (expectedToken && colorPickerSession?.token !== expectedToken) return;
+  if (colorPickerWindow && !colorPickerWindow.isDestroyed()) {
+    try { colorPickerWindow.destroy(); } catch {}
+  }
+  colorPickerWindow = null;
+  if (colorPickerSession?.tmpPath) {
+    cleanupSnipFile(colorPickerSession.tmpPath);
+    colorPickerSession.tmpPath = null;
+  }
+  const releasedToken = colorPickerSession?.token || expectedToken;
+  colorPickerSession = null;
+  if (activeCaptureKind === 'color-picker' && (!releasedToken || activeCaptureToken === releasedToken)) {
+    activeCaptureKind = null;
+    activeCaptureToken = null;
+  }
+}
+
+function computeDisplayPhysicalRect(display) {
+  const sf = display.scaleFactor || 1;
+  return typeof screen.dipToScreenRect === 'function'
+    ? screen.dipToScreenRect(null, display.bounds)
+    : {
+      x: Math.round(display.bounds.x * sf),
+      y: Math.round(display.bounds.y * sf),
+      width: Math.round(display.bounds.width * sf),
+      height: Math.round(display.bounds.height * sf),
+    };
+}
+
+async function captureDisplayFrozenImage(display, prefix, { requireNativeSize = false } = {}) {
+  const targetDisplayId = String(display.id);
+  const physRect = computeDisplayPhysicalRect(display);
+  let frozenImage = null;
+  let tmpPath = null;
+  let imageUrl = '';
+
+  // 1. Try Electron desktopCapturer ONLY after revalidating the target display still exists,
+  //    rejecting conflicting display_ids, and requiring exact physical dimensions for color picking.
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: Math.max(1, physRect.width), height: Math.max(1, physRect.height) },
+    });
+    const allDisplays = screen.getAllDisplays();
+    const stillPresent = allDisplays.some(d => String(d.id) === targetDisplayId);
+    if (!stillPresent) {
+      return { physRect, frozenImage: null, tmpPath: null, imageUrl: '', displayLost: true };
+    }
+    const match = sources.find(s => String(s.display_id) === targetDisplayId)
+      || (sources.length === 1 && allDisplays.length === 1 && (!sources[0].display_id || String(sources[0].display_id) === targetDisplayId)
+        ? sources[0]
+        : null);
+    if (match && match.thumbnail && !match.thumbnail.isEmpty()) {
+      const sz = match.thumbnail.getSize();
+      const sizeMatches = sz.width === physRect.width && sz.height === physRect.height;
+      if (sz.width >= 32 && sz.height >= 32 && (!requireNativeSize || sizeMatches)) {
+        frozenImage = match.thumbnail;
+        tmpPath = path.join(os.tmpdir(), `${prefix}-${crypto.randomUUID()}.png`);
+        fs.writeFileSync(tmpPath, frozenImage.toPNG());
+        imageUrl = pathToFileURL(tmpPath).href;
+      }
+    }
+  } catch {}
+
+  // 2. Fallback to Per-Monitor-DPI-Aware Win32 CopyFromScreen in OCR worker (only if display still exists)
+  if (!imageUrl && process.platform === 'win32') {
+    const stillPresent = screen.getAllDisplays().some(d => String(d.id) === targetDisplayId);
+    if (!stillPresent) {
+      return { physRect, frozenImage: null, tmpPath: null, imageUrl: '', displayLost: true };
+    }
+    if (!ocrService) ocrService = new OcrService();
+    const candidate = path.join(os.tmpdir(), `${prefix}-${crypto.randomUUID()}.png`);
+    try {
+      const cap = await ocrService.captureScreen({
+        x: physRect.x, y: physRect.y, width: physRect.width, height: physRect.height, outPath: candidate,
+      });
+      if (cap?.ok && fs.existsSync(candidate)) {
+        tmpPath = candidate;
+        imageUrl = pathToFileURL(candidate).href;
+      } else {
+        cleanupSnipFile(candidate);
+      }
+    } catch {
+      cleanupSnipFile(candidate);
+    }
+  }
+
+  return { physRect, frozenImage, tmpPath, imageUrl, displayLost: false };
 }
 
 function setOcrState(patch) {
@@ -1251,6 +1453,7 @@ async function recognizeClipboardImageAndMaybeTranslate({ translate = true } = {
   let img = null;
   try { img = clipboard.readImage(); } catch {}
   if (!img || img.isEmpty()) return null;
+  const clipEpoch = ++clipboardWriteEpoch;
   const tmpPath = path.join(os.tmpdir(), `ag-clip-ocr-${crypto.randomUUID()}.png`);
   try {
     fs.writeFileSync(tmpPath, img.toPNG());
@@ -1266,8 +1469,11 @@ async function recognizeClipboardImageAndMaybeTranslate({ translate = true } = {
       sendFunEvent({ kind: 'ocr-error', notice: errMsg });
       return { ok: false, error: errMsg };
     }
-    try { clipboard.writeText(res.text); } catch {}
-    clipboardManager?.capture(res.text);
+    const clipboardWritten = clipEpoch === clipboardWriteEpoch;
+    if (clipboardWritten) {
+      try { clipboard.writeText(res.text); } catch {}
+      if (settings.clipboardHistory !== false) clipboardManager?.capture(res.text);
+    }
     funEngine?.pet({ count: 2 });
     setOcrState({
       busy: translate,
@@ -1284,7 +1490,9 @@ async function recognizeClipboardImageAndMaybeTranslate({ translate = true } = {
       toolsTab: 'ocr',
       particles: 'stars',
       bounce: true,
-      notice: t('📸 已从剪贴板图片识别 {n} 字并复制！', { n: res.text.length }),
+      notice: clipboardWritten
+        ? t('📸 已从剪贴板图片识别 {n} 字并复制！', { n: res.text.length })
+        : t('📸 已从剪贴板图片识别 {n} 字（剪贴板已保留最新复制内容）', { n: res.text.length }),
     });
     return { ok: true, text: res.text };
   } finally {
@@ -1312,9 +1520,16 @@ async function startScreenOcr({ autoTranslate = false } = {}) {
     sendFunEvent({ kind: 'ocr-error', notice: msg });
     return { ok: false, error: msg };
   }
-  if (snipWindow && !snipWindow.isDestroyed()) {
+  if (activeCaptureKind) {
+    if ((activeCaptureKind === 'ocr' && !snipWindow) || (activeCaptureKind === 'color-picker' && !colorPickerWindow)) {
+      return { ok: false, busy: true };
+    }
     closeSnipWindow();
+    closeColorPickerWindow();
   }
+  const token = crypto.randomUUID();
+  activeCaptureKind = 'ocr';
+  activeCaptureToken = token;
   if (laserEngine?.active) setLaserMode(false, { silent: true });
   wanderEngine?.pauseFor(8000);
   if (!ocrService) ocrService = new OcrService();
@@ -1322,120 +1537,271 @@ async function startScreenOcr({ autoTranslate = false } = {}) {
   const cursor = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(cursor) || screen.getPrimaryDisplay();
   const sf = display.scaleFactor || 1;
-  const physRect = typeof screen.dipToScreenRect === 'function'
-    ? screen.dipToScreenRect(null, display.bounds)
-    : {
-      x: Math.round(display.bounds.x * sf),
-      y: Math.round(display.bounds.y * sf),
-      width: Math.round(display.bounds.width * sf),
-      height: Math.round(display.bounds.height * sf),
-    };
-
-  let frozenImage = null;
-  let tmpPath = null;
-  let imageUrl = '';
-
-  // 1. Try hardware-accelerated Electron desktopCapturer first
+  let captured = null;
+  let localWin = null;
   try {
-    const sources = await desktopCapturer.getSources({
-      types: ['screen'],
-      thumbnailSize: { width: Math.max(1, physRect.width), height: Math.max(1, physRect.height) },
-    });
-    const match = sources.find(s => String(s.display_id) === String(display.id)) || sources[0];
-    if (match && match.thumbnail && !match.thumbnail.isEmpty()) {
-      const sz = match.thumbnail.getSize();
-      if (sz.width >= 32 && sz.height >= 32) {
-        frozenImage = match.thumbnail;
-        tmpPath = path.join(os.tmpdir(), `ag-snip-${crypto.randomUUID()}.png`);
-        fs.writeFileSync(tmpPath, frozenImage.toPNG());
-        imageUrl = pathToFileURL(tmpPath).href;
-      }
+    captured = await captureDisplayFrozenImage(display, 'ag-snip', { requireNativeSize: false });
+    if (activeCaptureToken !== token || quitting || captured.displayLost) {
+      cleanupSnipFile(captured?.tmpPath);
+      if (activeCaptureToken === token) { activeCaptureKind = null; activeCaptureToken = null; }
+      return { ok: false, canceled: true };
     }
-  } catch {}
+    const { physRect, frozenImage, tmpPath, imageUrl } = captured;
 
-  // 2. Fallback to DPI-aware Win32 CopyFromScreen in OCR worker
-  if (!imageUrl) {
-    const candidate = path.join(os.tmpdir(), `ag-snip-${crypto.randomUUID()}.png`);
-    try {
-      const cap = await ocrService.captureScreen({
-        x: physRect.x, y: physRect.y, width: physRect.width, height: physRect.height, outPath: candidate,
+    const session = {
+      id: crypto.randomUUID(),
+      token,
+      displayBounds: { ...display.bounds },
+      physRect,
+      scaleFactor: sf,
+      frozenImage,
+      tmpPath,
+      autoTranslate: autoTranslate === true || settings.ocrAutoTranslate === true,
+    };
+    snipSession = session;
+
+    const win = new BrowserWindow({
+      x: display.bounds.x,
+      y: display.bounds.y,
+      width: display.bounds.width,
+      height: display.bounds.height,
+      frame: false,
+      transparent: !imageUrl,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+      alwaysOnTop: true,
+      show: false,
+      backgroundColor: imageUrl ? '#100c1e' : '#00000000',
+      webPreferences: {
+        preload: path.join(__dirname, 'snip-preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    localWin = win;
+    snipWindow = win;
+    secureWindow(win);
+    try { win.setAlwaysOnTop(true, 'screen-saver'); } catch {}
+    win.once('closed', () => {
+      if (snipWindow === win) snipWindow = null;
+      if (snipSession === session) {
+        cleanupSnipFile(session.tmpPath);
+        snipSession = null;
+      }
+      if (activeCaptureToken === token) {
+        activeCaptureKind = null;
+        activeCaptureToken = null;
+      }
+    });
+    win.once('ready-to-show', () => {
+      if (win.isDestroyed() || snipSession !== session || activeCaptureToken !== token) return;
+      win.webContents.send('snip-init', {
+        imageUrl,
+        autoTranslate: session.autoTranslate,
+        locale: settings.language,
+        scaleFactor: session.scaleFactor,
       });
-      if (cap?.ok && fs.existsSync(candidate)) {
-        tmpPath = candidate;
-        imageUrl = pathToFileURL(candidate).href;
-      }
-    } catch {}
-  }
-
-  const session = {
-    id: crypto.randomUUID(),
-    displayBounds: { ...display.bounds },
-    physRect,
-    scaleFactor: sf,
-    frozenImage,
-    tmpPath,
-    autoTranslate: autoTranslate === true || settings.ocrAutoTranslate === true,
-  };
-  snipSession = session;
-
-  const win = new BrowserWindow({
-    x: display.bounds.x,
-    y: display.bounds.y,
-    width: display.bounds.width,
-    height: display.bounds.height,
-    frame: false,
-    transparent: !imageUrl,
-    resizable: false,
-    movable: false,
-    minimizable: false,
-    maximizable: false,
-    fullscreenable: false,
-    skipTaskbar: true,
-    hasShadow: false,
-    alwaysOnTop: true,
-    show: false,
-    backgroundColor: imageUrl ? '#100c1e' : '#00000000',
-    webPreferences: {
-      preload: path.join(__dirname, 'snip-preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  });
-  snipWindow = win;
-  secureWindow(win);
-  try { win.setAlwaysOnTop(true, 'screen-saver'); } catch {}
-  win.once('closed', () => {
-    if (snipWindow === win) snipWindow = null;
-    if (snipSession === session) {
-      cleanupSnipFile(session.tmpPath);
-      snipSession = null;
-    }
-  });
-  win.once('ready-to-show', () => {
-    if (win.isDestroyed() || snipSession !== session) return;
-    win.webContents.send('snip-init', {
-      imageUrl,
-      autoTranslate: session.autoTranslate,
-      locale: settings.language,
-      scaleFactor: session.scaleFactor,
+      win.setBounds(display.bounds);
+      win.show();
+      win.focus();
     });
-    win.setBounds(display.bounds);
-    win.show();
-    win.focus();
+    await win.loadFile(path.join(__dirname, 'snip-overlay.html'));
+    return { ok: true, capturing: true };
+  } catch (err) {
+    cleanupSnipFile(captured?.tmpPath);
+    if (localWin && !localWin.isDestroyed()) {
+      try { localWin.destroy(); } catch {}
+    }
+    if (snipWindow === localWin) snipWindow = null;
+    if (snipSession?.token === token) snipSession = null;
+    if (activeCaptureToken === token) {
+      activeCaptureKind = null;
+      activeCaptureToken = null;
+    }
+    throw err;
+  }
+}
+
+async function startColorPicker() {
+  if (demoMode) {
+    const picked = demoColorItems[0] || { copyText: '#7D68D6', hex: '#7D68D6' };
+    sendFunEvent({
+      kind: 'color-pick',
+      switchPage: 'tools',
+      toolsTab: 'ocr',
+      particles: 'sparkle',
+      notice: t('🎨 已取色并复制：{code}（演示）', { code: picked.copyText }),
+    });
+    return { ok: true, demo: true, color: picked };
+  }
+  if (activeCaptureKind) {
+    if ((activeCaptureKind === 'ocr' && !snipWindow) || (activeCaptureKind === 'color-picker' && !colorPickerWindow)) {
+      return { ok: false, busy: true };
+    }
+    closeSnipWindow();
+    closeColorPickerWindow();
+  }
+  const token = crypto.randomUUID();
+  activeCaptureKind = 'color-picker';
+  activeCaptureToken = token;
+  if (laserEngine?.active) setLaserMode(false, { silent: true });
+  wanderEngine?.pauseFor(8000);
+
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor) || screen.getPrimaryDisplay();
+  let captured = null;
+  let localWin = null;
+  try {
+    captured = await captureDisplayFrozenImage(display, 'ag-color', { requireNativeSize: true });
+    if (activeCaptureToken !== token || quitting) {
+      cleanupSnipFile(captured?.tmpPath);
+      if (activeCaptureToken === token) { activeCaptureKind = null; activeCaptureToken = null; }
+      return { ok: false, canceled: true };
+    }
+    if (!captured.imageUrl || captured.displayLost) {
+      cleanupSnipFile(captured.tmpPath);
+      if (activeCaptureToken === token) { activeCaptureKind = null; activeCaptureToken = null; }
+      const msg = t('无法截取当前屏幕画面，请重试');
+      sendFunEvent({ kind: 'color-pick-error', notice: msg });
+      return { ok: false, error: msg };
+    }
+
+    const session = {
+      id: crypto.randomUUID(),
+      token,
+      displayBounds: { ...display.bounds },
+      tmpPath: captured.tmpPath,
+    };
+    colorPickerSession = session;
+
+    const win = new BrowserWindow({
+      x: display.bounds.x,
+      y: display.bounds.y,
+      width: display.bounds.width,
+      height: display.bounds.height,
+      frame: false,
+      transparent: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+      alwaysOnTop: true,
+      show: false,
+      backgroundColor: '#100c1e',
+      webPreferences: {
+        preload: path.join(__dirname, 'color-picker-preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    localWin = win;
+    colorPickerWindow = win;
+    secureWindow(win);
+    try { win.setAlwaysOnTop(true, 'screen-saver'); } catch {}
+    win.once('closed', () => {
+      if (colorPickerWindow === win) colorPickerWindow = null;
+      if (colorPickerSession === session) {
+        cleanupSnipFile(session.tmpPath);
+        colorPickerSession = null;
+      }
+      if (activeCaptureToken === token) {
+        activeCaptureKind = null;
+        activeCaptureToken = null;
+      }
+    });
+    win.once('ready-to-show', () => {
+      if (win.isDestroyed() || colorPickerSession !== session || activeCaptureToken !== token) return;
+      const latestCursor = screen.getCursorScreenPoint();
+      win.webContents.send('color-picker-init', {
+        imageUrl: captured.imageUrl,
+        lang: settings.language,
+        initialClientX: latestCursor.x - display.bounds.x,
+        initialClientY: latestCursor.y - display.bounds.y,
+      });
+      win.setBounds(display.bounds);
+      win.show();
+      win.focus();
+    });
+    await win.loadFile(path.join(__dirname, 'color-picker-overlay.html'));
+    return { ok: true, capturing: true };
+  } catch (err) {
+    cleanupSnipFile(captured?.tmpPath);
+    if (localWin && !localWin.isDestroyed()) {
+      try { localWin.destroy(); } catch {}
+    }
+    if (colorPickerWindow === localWin) colorPickerWindow = null;
+    if (colorPickerSession?.token === token) colorPickerSession = null;
+    if (activeCaptureToken === token) {
+      activeCaptureKind = null;
+      activeCaptureToken = null;
+    }
+    throw err;
+  }
+}
+
+function finishColorPick(session, payload) {
+  if (!session || colorPickerSession !== session) return;
+  const tmpPath = session.tmpPath;
+  const token = session.token;
+  colorPickerSession = null;
+  if (colorPickerWindow && !colorPickerWindow.isDestroyed()) {
+    try { colorPickerWindow.destroy(); } catch {}
+  }
+  colorPickerWindow = null;
+  if (activeCaptureToken === token) {
+    activeCaptureKind = null;
+    activeCaptureToken = null;
+  }
+  cleanupSnipFile(tmpPath);
+
+  if (!colorPickerHistory) {
+    colorPickerHistory = new ColorPickerHistory({
+      onUpdate: () => { if (!quitting && widget && !widget.isDestroyed()) broadcastWidgetState(); },
+    });
+  }
+  const rec = colorPickerHistory.record({
+    r: payload?.r,
+    g: payload?.g,
+    b: payload?.b,
+    format: payload?.format,
   });
-  await win.loadFile(path.join(__dirname, 'snip-overlay.html'));
-  return { ok: true, capturing: true };
+  clipboardWriteEpoch += 1;
+  try { clipboard.writeText(rec.copyText); } catch {}
+  if (settings.clipboardHistory !== false) {
+    clipboardManager?.capture(rec.copyText);
+  }
+  funEngine?.pet({ count: 1 });
+  syncEffectiveVisibility();
+  sendFunEvent({
+    kind: 'color-pick',
+    particles: 'sparkle',
+    notice: t('🎨 已取色并复制：{code}', { code: rec.copyText }),
+  });
 }
 
 async function finishSnipSelection(session, rect) {
-  const { frozenImage, tmpPath, physRect } = session;
+  const { frozenImage, tmpPath, physRect, token } = session;
+  const clipEpoch = ++clipboardWriteEpoch;
   // Release session ownership before destroying snipWindow so its closed handler doesn't unlink early
   snipSession = null;
   if (snipWindow && !snipWindow.isDestroyed()) {
     try { snipWindow.destroy(); } catch {}
   }
   snipWindow = null;
+  if (activeCaptureToken === token) {
+    activeCaptureKind = null;
+    activeCaptureToken = null;
+  }
 
   const rx = Math.max(0, Math.min(0.999, Number(rect?.rx) || 0));
   const ry = Math.max(0, Math.min(0.999, Number(rect?.ry) || 0));
@@ -1491,8 +1857,11 @@ async function finishSnipSelection(session, rect) {
       return;
     }
 
-    try { clipboard.writeText(ocrRes.text); } catch {}
-    clipboardManager?.capture(ocrRes.text);
+    const clipboardWritten = clipEpoch === clipboardWriteEpoch;
+    if (clipboardWritten) {
+      try { clipboard.writeText(ocrRes.text); } catch {}
+      if (settings.clipboardHistory !== false) clipboardManager?.capture(ocrRes.text);
+    }
     funEngine?.pet({ count: 2 });
     setOcrState({
       busy: shouldTranslate,
@@ -1514,7 +1883,9 @@ async function finishSnipSelection(session, rect) {
         toolsTab: 'ocr',
         particles: 'stars',
         bounce: true,
-        notice: t('📸 已识别 {n} 字并复制到剪贴板！(+2 XP)', { n: ocrRes.text.length }),
+        notice: clipboardWritten
+          ? t('📸 已识别 {n} 字并复制到剪贴板！(+2 XP)', { n: ocrRes.text.length })
+          : t('📸 已识别 {n} 字（剪贴板已保留最新复制内容）(+2 XP)', { n: ocrRes.text.length }),
       });
     }
   } catch (err) {
@@ -1793,6 +2164,7 @@ async function handleFunCommand(input = {}) {
         return { ok: true, preview: hit.preview };
       }
       if (!clipboardManager) return { ok: false };
+      clipboardWriteEpoch += 1;
       const res = clipboardManager.copy(input.id);
       if (res.ok) sendFunEvent({ kind: 'clipboard', notice: t('📋 已复制回剪贴板！') });
       return res;
@@ -1857,8 +2229,9 @@ async function handleFunCommand(input = {}) {
       const text = input.which === 'translated' ? cur.translatedText : cur.sourceText;
       if (!text) return { ok: false };
       if (!demoMode) {
+        clipboardWriteEpoch += 1;
         try { clipboard.writeText(text); } catch { return { ok: false }; }
-        clipboardManager?.capture(text);
+        if (settings.clipboardHistory !== false) clipboardManager?.capture(text);
       }
       sendFunEvent({
         kind: 'clipboard',
@@ -1890,11 +2263,90 @@ async function handleFunCommand(input = {}) {
       if (!lyricsService) return { ok: false };
       const m = currentMedia();
       if (m.active && m.title) {
+        if (m.recordingKey) lyricsService.cache.delete(m.recordingKey);
         lyricsService.cache.delete(`${m.title}||${m.artist || ''}`);
         lyricsService.current.trackKey = '';
         await lyricsService.syncForMedia(m, settings.lyricsLang);
       }
       return { ok: true, lyrics: currentLyrics() };
+    }
+    case 'lyrics-offset-nudge': {
+      const m = currentMedia();
+      if (!m?.active) return { ok: false, lyricsOffsetMs: 0 };
+      const key = currentRecordingKey(m);
+      if (!key) return { ok: false, lyricsOffsetMs: 0 };
+      const genMatches = input.trackGeneration !== undefined && Number(input.trackGeneration) === Number(m.trackGeneration);
+      const keyMatches = typeof input.recordingKey === 'string' && input.recordingKey === key;
+      if (!genMatches || !keyMatches) {
+        return { ok: false, stale: true, lyricsOffsetMs: currentLyricsOffsetMs(m) };
+      }
+      const rawDelta = Number(input.deltaMs) || 0;
+      const deltaMs = Math.max(-10_000, Math.min(10_000, rawDelta));
+      let nextOffset = 0;
+      try {
+        if (demoMode) {
+          const cur = demoLyricsOffsets.get(key) || 0;
+          const clamped = Math.max(-60_000, Math.min(60_000, Math.round((cur + deltaMs) / 100) * 100));
+          if (clamped === 0) demoLyricsOffsets.delete(key);
+          else demoLyricsOffsets.set(key, clamped);
+          demoLyricsOffsetRev += 1;
+          nextOffset = clamped;
+        } else if (lyricsOffsetStore) {
+          nextOffset = lyricsOffsetStore.nudge(key, deltaMs);
+        }
+      } catch {
+        return { ok: false, error: 'save-failed', lyricsOffsetMs: currentLyricsOffsetMs(m) };
+      }
+      broadcastWidgetState();
+      return { ok: true, recordingKey: key, lyricsOffsetMs: nextOffset, trackGeneration: m.trackGeneration };
+    }
+    case 'lyrics-offset-reset': {
+      const m = currentMedia();
+      if (!m?.active) return { ok: false, lyricsOffsetMs: 0 };
+      const key = currentRecordingKey(m);
+      if (!key) return { ok: false, lyricsOffsetMs: 0 };
+      const genMatches = input.trackGeneration !== undefined && Number(input.trackGeneration) === Number(m.trackGeneration);
+      const keyMatches = typeof input.recordingKey === 'string' && input.recordingKey === key;
+      if (!genMatches || !keyMatches) {
+        return { ok: false, stale: true, lyricsOffsetMs: currentLyricsOffsetMs(m) };
+      }
+      try {
+        if (demoMode) {
+          demoLyricsOffsets.delete(key);
+          demoLyricsOffsetRev += 1;
+        } else if (lyricsOffsetStore) {
+          lyricsOffsetStore.reset(key);
+        }
+      } catch {
+        return { ok: false, error: 'save-failed', lyricsOffsetMs: currentLyricsOffsetMs(m) };
+      }
+      broadcastWidgetState();
+      return { ok: true, recordingKey: key, lyricsOffsetMs: 0, trackGeneration: m.trackGeneration };
+    }
+    case 'color-pick': {
+      return startColorPicker();
+    }
+    case 'color-copy': {
+      const raw = String(input.code || input.hex || '').trim();
+      const hit = currentColors().find(c => c.hex === raw || c.copyText === raw);
+      const code = hit ? (input.format === 'rgb' ? hit.rgb : input.format === 'hsl' ? hit.hsl : hit.hex) : (/^#[0-9A-F]{6}$/i.test(raw) ? raw.toUpperCase() : '');
+      if (!code) return { ok: false };
+      if (!demoMode) {
+        clipboardWriteEpoch += 1;
+        try { clipboard.writeText(code); } catch { return { ok: false }; }
+        if (settings.clipboardHistory !== false) clipboardManager?.capture(code);
+      }
+      sendFunEvent({ kind: 'color-pick', particles: 'sparkle', notice: t('🎨 已复制色值：{code}', { code }) });
+      return { ok: true, code };
+    }
+    case 'color-clear': {
+      if (demoMode) {
+        demoColorItems = [];
+        broadcastWidgetState();
+      } else {
+        colorPickerHistory?.clear();
+      }
+      return { ok: true };
     }
     default:
       throw new Error(t('未知娱乐操作'));
@@ -1913,6 +2365,7 @@ function action(name) {
     case 'laser': return handleFunCommand({ mode: 'laser' });
     case 'ocr': return startScreenOcr({ autoTranslate: false });
     case 'ocr-translate': return startScreenOcr({ autoTranslate: true });
+    case 'color-pick': return startColorPicker();
     case 'settings': openSettings(); break;
     default: throw new Error(t('未知操作'));
   }
@@ -2147,7 +2600,9 @@ function setupIpc() {
     const p = snapBounds(bounds, area);
     saveDraggedPosition(p, area);
     wanderEngine?.pauseFor(6000);
-    setWidgetPosition(p.x, p.y); broadcast();
+    setWidgetPosition(p.x, p.y);
+    syncEffectiveVisibility();
+    broadcast();
   });
   ipcMain.on('pointer-region', (event, inside) => {
     if (event.sender !== widget.webContents) return;
@@ -2200,10 +2655,20 @@ function setupIpc() {
   ipcMain.on('snip-cancel', event => {
     if (!snipWindow || snipWindow.isDestroyed() || event.sender !== snipWindow.webContents) return;
     closeSnipWindow();
+    syncEffectiveVisibility();
   });
   ipcMain.on('snip-submit', (event, rect) => {
     if (!snipWindow || snipWindow.isDestroyed() || event.sender !== snipWindow.webContents || !snipSession) return;
     void finishSnipSelection(snipSession, rect);
+  });
+  ipcMain.on('color-picker-cancel', event => {
+    if (!colorPickerWindow || colorPickerWindow.isDestroyed() || event.sender !== colorPickerWindow.webContents) return;
+    closeColorPickerWindow();
+    syncEffectiveVisibility();
+  });
+  ipcMain.on('color-picker-commit', (event, payload) => {
+    if (!colorPickerWindow || colorPickerWindow.isDestroyed() || event.sender !== colorPickerWindow.webContents || !colorPickerSession) return;
+    finishColorPick(colorPickerSession, payload);
   });
 }
 
@@ -2225,6 +2690,9 @@ async function startControl() {
           typing: currentTyping(), clipboardCount: currentClipboard().length, ocrAvailable: process.platform === 'win32',
           beat: beatService ? beatService.snapshot() : { mode: 'idle', bpm: 0 },
           lyricsStatus: currentLyrics().status,
+          lyricsOffsetMs: currentLyricsOffsetMs(),
+          colorCount: currentColors().length,
+          fullscreenSuppressed,
           codexMcp: currentCodexMcp(),
           agentActivity, sleeping: isSleeping(), wandering: currentWandering(), laser: currentLaser(), visible: widget.isVisible(), demo: demoMode,
           version: app.getVersion(), activeCharacterId: character.activeCharacterId, characterName: character.characterName,
@@ -2298,6 +2766,10 @@ else {
         sendFunEvent({ kind: 'pomodoro-done', particles: 'celebrate', bounce: true, alarm: true, switchPage: 'pomodoro', notice: msg });
       },
     });
+    lyricsOffsetStore = new LyricsOffsetStore({ dataDir: demoMode ? null : dataDir });
+    colorPickerHistory = new ColorPickerHistory({
+      onUpdate: () => { if (!quitting && widget && !widget.isDestroyed()) broadcastWidgetState(); },
+    });
     if (!demoMode) {
       stopStateWatch = watchStateChanges({ dataDir, onChange: stateFileChanged });
       ocrService = new OcrService();
@@ -2328,8 +2800,12 @@ else {
       beatService = new BeatDetectorService({
         isEnabled: () => !quitting && settings.musicSync !== false,
         onBeat: beat => {
-          if (!quitting && widget && !widget.isDestroyed() && widget.isVisible() && settings.musicSync !== false) {
+          if (quitting || settings.musicSync === false) return;
+          if (widget && !widget.isDestroyed() && widget.isVisible()) {
             widget.webContents.send('beat', beat);
+          }
+          if (lyricsStagePresented && lyricsStageReady && lyricsStageWindow && !lyricsStageWindow.isDestroyed() && lyricsStageWindow.isVisible()) {
+            lyricsStageWindow.webContents.send('beat', beat);
           }
         },
       });
@@ -2373,6 +2849,26 @@ else {
           sendFunEvent({ kind: 'typing-milestone', particles: 'celebrate', bounce: true, notice: msg });
         },
       });
+      fullscreenMonitor = new FullscreenMonitor({
+        ownPid: process.pid,
+        isEnabled: () => !quitting && settings.fullscreenAutoHide !== false,
+        onChange: next => {
+          fullscreenState = next || { fullscreen: false, monitorRect: null };
+          syncEffectiveVisibility();
+        },
+      });
+    } else {
+      demoBeatTimer = setInterval(() => {
+        if (quitting || settings.musicSync === false || demoMediaState.status !== 'playing') return;
+        const b = demoBeat();
+        if (widget && !widget.isDestroyed() && widget.isVisible()) {
+          widget.webContents.send('beat', b);
+        }
+        if (lyricsStagePresented && lyricsStageReady && lyricsStageWindow && !lyricsStageWindow.isDestroyed() && lyricsStageWindow.isVisible()) {
+          lyricsStageWindow.webContents.send('beat', b);
+        }
+      }, 100);
+      demoBeatTimer.unref?.();
     }
     setupIpc(); await createWidget();
     if (settings.characterPath && fs.existsSync(settings.characterPath)) {
@@ -2384,15 +2880,18 @@ else {
     }
     tray = new Tray(process.platform === 'win32' ? path.join(root, 'assets', 'app-icon.ico') : path.join(root, 'assets', 'icons', 'tray-32.png'));
     tray.setToolTip(t('Agent 助手 · 时间天气与陪伴')); tray.on('click', show); updateTray();
-    screen.on('display-removed', () => { lyricsStageNative.bounds = null; resetPosition(); });
+    screen.on('display-removed', () => { lyricsStageNative.bounds = null; resetPosition({ showWidget: false }); });
     screen.on('display-added', () => { lyricsStageNative.bounds = null; if (lyricsStagePresented) syncLyricsStageWindow({ reposition: true, pushState: false, forceBounds: true }); });
-    screen.on('display-metrics-changed', () => { lyricsStageNative.bounds = null; if (lyricsStagePresented) syncLyricsStageWindow({ reposition: true, pushState: false, forceBounds: true }); });
-    globalShortcut.register('Control+Alt+M', () => widget.isVisible() ? hide() : show());
+    screen.on('display-metrics-changed', () => { lyricsStageNative.bounds = null; if (lyricsStagePresented) syncLyricsStageWindow({ reposition: true, pushState: false, forceBounds: true }); syncEffectiveVisibility(); });
+    globalShortcut.register('Control+Alt+M', () => widgetManuallyHidden ? show() : hide());
     globalShortcut.register('Control+Alt+Q', () => action('bounce'));
     globalShortcut.register('Control+Alt+Shift+M', () => updateSettings({ clickThrough: !settings.clickThrough }));
     globalShortcut.register('Control+Alt+L', () => setLaserMode(!currentLaser().active));
     globalShortcut.register('Control+Alt+O', () => { void startScreenOcr({ autoTranslate: false }); });
     globalShortcut.register('Control+Alt+T', () => { void startScreenOcr({ autoTranslate: true }); });
+    colorShortcutRegistered = globalShortcut.register('Control+Alt+C', () => { void startColorPicker(); });
+    if (!colorShortcutRegistered) updateTray();
+    fullscreenMonitor?.syncEnabled();
     await startControl(); show(); schedule(); scheduleHydration(); refresh();
     wanderEngine = new WanderEngine({
       getBounds: () => (widget && !widget.isDestroyed() ? widget.getBounds() : null),
@@ -2535,8 +3034,11 @@ app.on('before-quit', event => {
   beatService?.close();
   clipboardManager?.close();
   typingService?.close();
+  fullscreenMonitor?.close();
   ocrService?.close();
   closeSnipWindow();
+  closeColorPickerWindow();
+  clearInterval(demoBeatTimer);
   clearInterval(codexPollTimer);
   wanderEngine?.close();
   laserEngine?.close();

@@ -5,9 +5,16 @@
 // and LRCLIB (clean global synced LRC fallback), preserves immutable timestamped rows,
 // and supports selectable languages: original, bilingual, zh-CN, en, ja, ko, romaji.
 
+const zlib = require('node:zlib');
 const { foldHan } = require('./t2s-map.cjs');
 
 const MAX_TRACK_CACHE = 32;
+const MAX_FETCH_JSON_BYTES = 512 * 1024;
+const MAX_KRC_B64_CHARS = 262_144;
+const MAX_KRC_INFLATED_BYTES = 262_144;
+const MAX_KRC_ROWS = 500;
+const MAX_KRC_TOKENS_PER_ROW = 120;
+const KUGOU_KRC_XOR_KEY = Buffer.from([64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105]);
 const LYRICS_LANGUAGES = Object.freeze(['bilingual', 'original', 'zh-CN', 'en', 'ja', 'ko', 'romaji']);
 const TIMESTAMP_RE = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
 const OFFSET_RE = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
@@ -31,7 +38,7 @@ function defaultFetchImpl() {
   return (url, opts) => globalThis.fetch(url, opts);
 }
 
-async function fetchJson(fetchFn, url, timeoutMs = 5500, headers = {}) {
+async function fetchJson(fetchFn, url, timeoutMs = 5500, headers = {}, maxBytes = MAX_FETCH_JSON_BYTES) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   timer.unref?.();
@@ -45,6 +52,28 @@ async function fetchJson(fetchFn, url, timeoutMs = 5500, headers = {}) {
       },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const contentLen = Number(res.headers?.get?.('content-length') || 0);
+    if (contentLen > maxBytes) {
+      try { await res.body?.cancel?.(); } catch {}
+      throw new Error('Response too large');
+    }
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          try { await reader.cancel(); } catch {}
+          throw new Error('Response exceeded byte limit');
+        }
+        chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+      }
+      return JSON.parse(Buffer.concat(chunks, total).toString('utf8'));
+    }
     return await res.json();
   } finally {
     clearTimeout(timer);
@@ -636,6 +665,163 @@ function parseYrc(raw) {
   return rows;
 }
 
+function decryptKrc(input) {
+  let buf;
+  if (Buffer.isBuffer(input)) {
+    buf = input;
+  } else if (typeof input === 'string') {
+    if (!input || input.length > MAX_KRC_B64_CHARS) return '';
+    buf = Buffer.from(input, 'base64');
+  } else {
+    return '';
+  }
+  if (buf.length <= 4 || buf.length > 196_608) return '';
+  if (buf[0] !== 0x6b || buf[1] !== 0x72 || buf[2] !== 0x63 || buf[3] !== 0x31) return ''; // 'krc1'
+  const bodyLen = buf.length - 4;
+  const dec = Buffer.allocUnsafe(bodyLen);
+  for (let i = 0; i < bodyLen; i++) {
+    dec[i] = buf[i + 4] ^ KUGOU_KRC_XOR_KEY[i & 15];
+  }
+  try {
+    return zlib.inflateSync(dec, { maxOutputLength: MAX_KRC_INFLATED_BYTES }).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function parseKrcLanguageBlock(b64) {
+  if (typeof b64 !== 'string' || !b64 || b64.length > 131_072) return { trLines: [], romaLines: [] };
+  try {
+    const raw = Buffer.from(b64, 'base64').toString('utf8');
+    if (raw.length > 131_072) return { trLines: [], romaLines: [] };
+    const parsed = JSON.parse(raw);
+    const items = Array.isArray(parsed?.content) ? parsed.content : [];
+    let trLines = [];
+    let romaLines = [];
+    for (const item of items) {
+      const lc = Array.isArray(item?.lyricContent) ? item.lyricContent : null;
+      if (!lc) continue;
+      if (item.type === 1 && !trLines.length) {
+        trLines = lc.map(arr => (Array.isArray(arr) ? arr.join('').trim() : ''));
+      } else if (item.type === 0 && !romaLines.length) {
+        romaLines = lc.map(arr => (Array.isArray(arr) ? arr.join(' ').replace(/\s+/g, ' ').trim() : ''));
+      }
+    }
+    return { trLines, romaLines };
+  } catch {
+    return { trLines: [], romaLines: [] };
+  }
+}
+
+function parseKrc(raw) {
+  if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_KRC_INFLATED_BYTES) {
+    return { rows: [], nativeZh: {}, romaji: {} };
+  }
+  const lines = raw.split(/\r?\n/);
+  let offsetMs = 0;
+  let langData = { trLines: [], romaLines: [] };
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    const om = OFFSET_RE.exec(trimmed);
+    if (om) {
+      offsetMs = Number(om[1]) || 0;
+      continue;
+    }
+    if (trimmed.startsWith('[language:') && trimmed.endsWith(']')) {
+      langData = parseKrcLanguageBlock(trimmed.slice(10, -1).trim());
+    }
+  }
+
+  const lineRe = /^\[(\d+),(\d+)\](.*)$/;
+  const tokRe = /<(\d+),(\d+),\d+>([^<]*)/g;
+  const parsedEntries = [];
+  let rawTimedCount = 0;
+
+  for (const rawLine of lines) {
+    if (parsedEntries.length >= MAX_KRC_ROWS) break;
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const lm = lineRe.exec(trimmed);
+    if (!lm) continue;
+    const myRawIdx = rawTimedCount++;
+    const lineStart = Math.max(0, (Number(lm[1]) || 0) - offsetMs);
+    const lineDur = Math.max(200, Number(lm[2]) || 0);
+    const body = lm[3] || '';
+    tokRe.lastIndex = 0;
+    const tokens = [];
+    let full = '';
+    let prevEnd = lineStart;
+    let tm;
+    while ((tm = tokRe.exec(body)) !== null) {
+      if (tokens.length >= MAX_KRC_TOKENS_PER_ROW) break;
+      const relStart = Number(tm[1]) || 0;
+      const dur = Math.max(40, Number(tm[2]) || 80);
+      const text = tm[3] || '';
+      if (!text) continue;
+      // Convert KRC line-relative start offset into absolute ms ONCE!
+      const absStart = Math.max(prevEnd, lineStart + relStart);
+      const absEnd = Math.max(absStart + 40, lineStart + relStart + dur);
+      tokens.push({ text, startMs: absStart, endMs: absEnd });
+      full += text;
+      prevEnd = absEnd;
+    }
+
+    let clean = full.replace(/\s+/g, ' ').trim();
+    let finalTokens = tokens;
+    let finalEnd = Math.max(lineStart + lineDur, prevEnd);
+    // Preserve non-empty line-timed plain KRC rows that omit <rel,dur,0> word tags!
+    if (!clean && !tokens.length) {
+      const plain = body.replace(/<\d+,\d+,\d+>/g, '').replace(/\s+/g, ' ').trim();
+      if (plain) {
+        clean = plain;
+        finalEnd = lineStart + lineDur;
+        finalTokens = buildTimedTokens(plain, lineStart, finalEnd);
+      }
+    }
+    if (!clean) continue;
+
+    const retainedIdx = parsedEntries.length;
+    parsedEntries.push({
+      rawIdx: myRawIdx,
+      retainedIdx,
+      row: {
+        id: retainedIdx,
+        timeMs: lineStart,
+        endMs: finalEnd,
+        original: clean,
+        tokens: finalTokens,
+      },
+    });
+  }
+
+  const rows = parsedEntries.map(e => e.row);
+  const nativeZh = Object.create(null);
+  const romaji = Object.create(null);
+  const retainedCount = parsedEntries.length;
+
+  const mapAuxStream = (stream, target) => {
+    if (!Array.isArray(stream) || !stream.length || !retainedCount) return;
+    // Handle both KRC auxiliary stream layouts:
+    // - full layout (same length as raw timed lines, with empty placeholders for blank rows)
+    // - compact layout (same length as retained non-empty lyric rows, no empty placeholders)
+    const useCompact = stream.length === retainedCount && retainedCount !== rawTimedCount
+      ? true
+      : stream.length === rawTimedCount
+        ? false
+        : !stream.some(s => !s);
+    for (const entry of parsedEntries) {
+      const auxText = stream[useCompact ? entry.retainedIdx : entry.rawIdx];
+      if (auxText && auxText !== entry.row.original) {
+        target[entry.row.id] = auxText;
+      }
+    }
+  };
+  mapAuxStream(langData.trLines, nativeZh);
+  mapAuxStream(langData.romaLines, romaji);
+
+  return { rows, nativeZh, romaji };
+}
+
 function enrichRowTimings(rows, durationMs = 0) {
   if (!Array.isArray(rows) || !rows.length) return [];
   return rows.map((row, idx) => {
@@ -929,8 +1115,31 @@ class LyricsService {
         const lrcCand = Array.isArray(lrcSearch?.candidates) ? lrcSearch.candidates[0] : null;
         if (!lrcCand?.id || !lrcCand?.accesskey) continue;
 
+        // 1. Prefer native KuGou word-by-word .krc karaoke format (bounded XOR + zlib inflate)
+        const krcUrl = `https://krcs.kugou.com/download?ver=1&client=pc&id=${encodeURIComponent(lrcCand.id)}&accesskey=${encodeURIComponent(lrcCand.accesskey)}&fmt=krc&charset=utf8`;
+        try {
+          const dlKrc = await fetchJson(this._fetch(), krcUrl, 3800);
+          if (dlKrc?.content) {
+            const krcText = decryptKrc(String(dlKrc.content));
+            const krcParsed = parseKrc(krcText);
+            if (krcParsed.rows.length >= 2) {
+              const rows = enrichRowTimings(krcParsed.rows, cand.candDurMs || durationMs);
+              return {
+                provider: 'kugou-krc',
+                score: cand.score,
+                isWordTimed: true,
+                synced: true,
+                rows,
+                nativeZh: krcParsed.nativeZh,
+                romaji: krcParsed.romaji,
+              };
+            }
+          }
+        } catch {}
+
+        // 2. Fallback once to plain synced .lrc for the same candidate
         const dlUrl = `https://krcs.kugou.com/download?ver=1&client=pc&id=${encodeURIComponent(lrcCand.id)}&accesskey=${encodeURIComponent(lrcCand.accesskey)}&fmt=lrc&charset=utf8`;
-        const dl = await fetchJson(this._fetch(), dlUrl, 4500);
+        const dl = await fetchJson(this._fetch(), dlUrl, 4200);
         if (!dl?.content) continue;
         const decoded = dl.fmt === 'lrc' || dl.content
           ? Buffer.from(String(dl.content), 'base64').toString('utf8')
@@ -1172,7 +1381,9 @@ class LyricsService {
       return this.snapshot();
     }
 
-    const trackKey = `${title}||${artist}`;
+    const trackKey = typeof media?.recordingKey === 'string' && media.recordingKey
+      ? media.recordingKey
+      : `${title}||${artist}`;
     const now = Date.now();
     const metadataUpgraded = this.current.status === 'not-found' && (
       (durationMs > 10_000 && !(this.current._resolvedDurationMs > 10_000)) ||
@@ -1264,6 +1475,7 @@ class LyricsService {
       title,
       artist,
       synced: resolved.synced,
+      isWordTimed: resolved.isWordTimed === true,
       provider: resolved.provider,
       language: normalizedLang,
       primaryLang,
@@ -1287,6 +1499,9 @@ module.exports = {
   LYRICS_LANGUAGES,
   parseLrc,
   parseYrc,
+  decryptKrc,
+  parseKrc,
+  KRC_XOR_KEY: KUGOU_KRC_XOR_KEY,
   buildTimedTokens,
   enrichRowTimings,
   parsePlainLyrics,

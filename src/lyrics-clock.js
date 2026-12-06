@@ -75,7 +75,7 @@
         const wasPlaying = state.status === 'playing';
         const nowPlaying = nextStatus === 'playing';
         if (wasPlaying && !nowPlaying) {
-          manual.pausedPosMs = Math.max(0, manual.basePosMs + Math.max(0, perfNow - manual.basePerfMs) * state.playbackRate);
+          manual.pausedPosMs = manual.basePosMs + Math.max(0, perfNow - manual.basePerfMs) * state.playbackRate;
         } else if (!wasPlaying && nowPlaying) {
           manual.basePosMs = manual.pausedPosMs;
           manual.basePerfMs = perfNow;
@@ -146,24 +146,31 @@
       return { trackChanged, reanchored: true };
     }
 
-    function positionMs(perfNow = nowPerf()) {
+    function positionMs(perfNow = nowPerf(), delayMs = 0) {
+      let hasPos = false;
+      let rawPos = 0;
       if (state.hasTimeline && state.hasAnchor) {
-        return projectRunning(perfNow);
-      }
-      if (manual.active && manual.trackKey === state.trackKey) {
+        hasPos = true;
+        rawPos = projectRunning(perfNow);
+      } else if (manual.active && manual.trackKey === state.trackKey) {
+        hasPos = true;
         if (state.status === 'playing') {
-          return Math.max(0, manual.basePosMs + Math.max(0, perfNow - manual.basePerfMs) * state.playbackRate);
+          rawPos = manual.basePosMs + Math.max(0, perfNow - manual.basePerfMs) * state.playbackRate;
+        } else {
+          rawPos = manual.pausedPosMs;
         }
-        return Math.max(0, manual.pausedPosMs);
       }
-      return -1;
+      if (!hasPos) return -1;
+      const offset = Number(delayMs) || 0;
+      return Math.max(0, rawPos - offset);
     }
 
-    function setManualPosition(posMs, plainIdx = -1) {
+    function setManualPosition(lyricTimeMs, plainIdx = -1, delayMs = 0) {
       const perfNow = nowPerf();
+      const mediaPos = Math.max(0, Number(lyricTimeMs) || 0) + (Number(delayMs) || 0);
       manual.trackKey = state.trackKey;
-      manual.basePosMs = Math.max(0, Number(posMs) || 0);
-      manual.pausedPosMs = manual.basePosMs;
+      manual.basePosMs = mediaPos;
+      manual.pausedPosMs = mediaPos;
       manual.basePerfMs = perfNow;
       manual.active = true;
       manual.activePlainIdx = plainIdx;

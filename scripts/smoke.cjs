@@ -25,6 +25,7 @@ app.whenReady().then(async () => {
   const { demoClipboard } = require('../src/clipboard-history.cjs');
   const { demoTyping } = require('../src/typing-rhythm.cjs');
   const { demoOcr } = require('../src/ocr-service.cjs');
+  const { demoColors } = require('../src/color-picker-history.cjs');
   const { FunEngine } = require('../src/fun-engine.cjs');
   const { sanitize } = require('../src/settings.cjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-maid-smoke-data-'));
@@ -48,9 +49,14 @@ app.whenReady().then(async () => {
     vitals: demoVitals(),
     media: demoMedia(),
     lyrics: demoLyrics('bilingual'),
+    lyricsOffsetMs: 0,
+    lyricsOffsetRev: 0,
     clipboard: demoClipboard(),
     typing: demoTyping(),
     ocr: demoOcr(),
+    colors: demoColors(),
+    colorShortcutRegistered: true,
+    fullscreenSuppressed: false,
     codexMcp: { homeExists: true, installed: false, cliAvailable: true },
     agentActivity: { status: 'idle', tool: '', updatedAt: 0 },
     sleeping: false,
@@ -123,7 +129,9 @@ app.whenReady().then(async () => {
   let stagePayload = {
     settings: demoState.settings,
     media: demoMedia(),
-    lyrics: demoLyrics('bilingual'),
+    lyrics: { ...demoLyrics('bilingual'), isWordTimed: true },
+    lyricsOffsetMs: 0,
+    lyricsOffsetRev: 0,
     activeCharacterId: active.id,
     characterUrl: active.url,
     hasStageOffset: false,
@@ -157,6 +165,7 @@ app.whenReady().then(async () => {
   widgetWin.webContents.on('console-message', event => {
     if (event.level === 'error' || event.level === 'warning') errors.push(`widget(${event.level}): ${event.message}`);
   });
+  demoState.media = demoMedia();
   await widgetWin.loadFile(path.join(root, 'src', 'index.html'));
   await waitUntil(widgetWin, `(async () => {
     const img = document.getElementById('maid-image');
@@ -247,6 +256,7 @@ app.whenReady().then(async () => {
 
     await widgetWin.webContents.executeJavaScript(`document.getElementById('desk-tab-media').click(); true`);
     await waitUntil(widgetWin, `!document.getElementById('desk-panel-media').hidden && document.getElementById('media-title').textContent.includes('Starlight')`);
+    widgetWin.webContents.send('beat', demoBeat());
     await new Promise(r => setTimeout(r, 300));
     fs.writeFileSync(path.join(screenshotDir, 'widget-music.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
@@ -262,7 +272,7 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(screenshotDir, 'widget-typing.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
     await widgetWin.webContents.executeJavaScript(`document.getElementById('tools-tab-ocr').click(); true`);
-    await waitUntil(widgetWin, `!document.getElementById('tools-panel-ocr').hidden && document.getElementById('ocr-translated').textContent.includes('截屏取字')`);
+    await waitUntil(widgetWin, `!document.getElementById('tools-panel-ocr').hidden && document.getElementById('ocr-translated').textContent.includes('截屏取字') && document.querySelectorAll('#color-swatches .color-swatch-chip').length === 4`);
     await new Promise(r => setTimeout(r, 300));
     fs.writeFileSync(path.join(screenshotDir, 'widget-ocr.png'), (await captureOffscreenFrame(widgetWin)).toPNG());
 
@@ -390,6 +400,49 @@ app.whenReady().then(async () => {
   if (!snipReady) throw new Error('snip-overlay.html failed to initialize overlay UI & preload');
   snipWin.destroy();
 
+  // Verify color-picker-overlay.html loads cleanly, decodes bitmap, maps exact RGB pixel, and cycles format on Tab!
+  const colorWin = new BrowserWindow({
+    width: 320, height: 240, show: false, frame: false,
+    webPreferences: { preload: path.join(root, 'src', 'color-picker-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, offscreen: true },
+  });
+  colorWin.webContents.on('console-message', event => {
+    if (event.level === 'error' || event.level === 'warning') errors.push(`colorPicker(${event.level}): ${event.message}`);
+  });
+  await colorWin.loadFile(path.join(root, 'src', 'color-picker-overlay.html'));
+  // Generate an exact 1x1 RGB PNG (#7D68D6 = rgb(125, 104, 214)) to verify bitmap pixel sampling
+  const zlib = require('node:zlib');
+  const crc32 = buf => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) {
+      c ^= buf[i];
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const pngChunk = (type, data) => {
+    const t = Buffer.from(type, 'ascii');
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+    return Buffer.concat([len, t, data, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1, 0); ihdr.writeUInt32BE(1, 4);
+  ihdr[8] = 8; ihdr[9] = 2; // 8-bit RGB
+  const idat = zlib.deflateSync(Buffer.from([0, 125, 104, 214]));
+  const solidPng = 'data:image/png;base64,' + Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]).toString('base64');
+  colorWin.webContents.send('color-picker-init', { imageUrl: solidPng, lang: 'zh-CN', initialClientX: 160, initialClientY: 120 });
+  const colorHexOk = await waitUntil(colorWin, `document.getElementById('code-primary').textContent === '#7D68D6'`);
+  if (!colorHexOk) throw new Error('color-picker-overlay.html failed to sample exact pixel color');
+  await colorWin.webContents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })); true`);
+  const colorRgbOk = await waitUntil(colorWin, `document.getElementById('code-primary').textContent === 'rgb(125, 104, 214)'`);
+  if (!colorRgbOk) throw new Error('color-picker-overlay.html failed to cycle HEX -> RGB on Tab');
+  colorWin.destroy();
+
   // Verify dedicated 640x188 DIP floating artistic karaoke lyrics stage window (Starcat & Silver Dragon Maid)!
   const stageWin = new BrowserWindow({
     width: 640, height: 188, show: false, useContentSize: true, backgroundColor: '#1d1830',
@@ -399,6 +452,7 @@ app.whenReady().then(async () => {
   stageWin.webContents.on('console-message', event => {
     if (event.level === 'error' || event.level === 'warning') errors.push(`stage(${event.level}): ${event.message}`);
   });
+  stagePayload.media = demoMedia();
   await stageWin.loadFile(path.join(root, 'src', 'lyrics-stage.html'));
   await waitUntil(stageWin, `document.querySelectorAll('#stage-main .k-tok').length >= 6 && document.querySelectorAll('#stage-main .k-tok.is-done').length >= 1 && document.querySelectorAll('#stage-main .k-tok.is-future').length >= 1`);
 
@@ -429,28 +483,59 @@ app.whenReady().then(async () => {
   stageWin.webContents.send('lyrics-stage-anchor', { pointerRatio: 0.5, placement: 'above' });
   await waitUntil(stageWin, `!document.getElementById('stage-root').classList.contains('is-below') && document.getElementById('stage-shape').getAttribute('d').includes('320 183')`);
 
-  const stageCheck = await stageWin.webContents.executeJavaScript(`({
-    themeChar: document.getElementById('stage-root').dataset.themeCharacter,
-    fontSize: parseFloat(getComputedStyle(document.getElementById('stage-main')).fontSize),
-    tokens: document.querySelectorAll('#stage-main .k-tok').length,
-    done: document.querySelectorAll('#stage-main .k-tok.is-done').length,
-    future: document.querySelectorAll('#stage-main .k-tok.is-future').length,
-    sub: document.getElementById('stage-sub').textContent,
-    sameTokNode: ${JSON.stringify(sameTokNode)},
-    midSongOk: ${JSON.stringify(midSongOk)},
-    anchorBelowOk: ${JSON.stringify(anchorBelowOk)},
-  })`);
-  if (stageCheck.themeChar !== 'starcat-fragile' || stageCheck.fontSize < 26 || stageCheck.tokens < 6 || stageCheck.done < 1 || stageCheck.future < 1 || !stageCheck.sameTokNode || !stageCheck.midSongOk || !stageCheck.anchorBelowOk) {
-    throw new Error('Floating 640x188 lyrics stage check failed: ' + JSON.stringify(stageCheck));
-  }
+  // Verify 12-band real-time spectrum bars activate on beat packet + offset badge updates cleanly
+  stageWin.webContents.send('beat', demoBeat());
+  const spectrumOk = await waitUntil(stageWin, `!document.getElementById('stage-spectrum').hidden && document.querySelectorAll('#stage-spectrum i').length === 12`);
+  if (!spectrumOk) throw new Error('Floating lyrics stage 12-band spectrum did not activate');
+
+  stageWin.webContents.send('lyrics-stage-state', { ...stagePayload, lyricsOffsetMs: 1500, lyricsOffsetRev: 1 });
+  const offsetBadgeOk = await waitUntil(stageWin, `document.getElementById('stage-offset-reset').textContent === '+1.5s' && document.getElementById('stage-offset-reset').classList.contains('is-nonzero')`);
+  if (!offsetBadgeOk) throw new Error('Floating lyrics stage offset badge failed to update');
+
+  // Restore 0ms offset & fresh timestamp for crisp 640x188 screenshots before resizing
+  stageWin.webContents.send('lyrics-stage-state', { ...stagePayload, media: { ...demoMedia(), trackGeneration: 100, positionMs: 16_300, lastUpdatedUtcMs: Date.now() }, lyricsOffsetMs: 0, lyricsOffsetRev: 2 });
+  stageWin.webContents.send('beat', demoBeat());
+  await waitUntil(stageWin, `document.getElementById('stage-offset-reset').textContent === '⏱' && document.querySelectorAll('#stage-main .k-tok.is-done').length >= 1`);
+
   if (screenshotDir) {
+    stageWin.webContents.send('beat', demoBeat());
     await new Promise(r => setTimeout(r, 200));
     fs.writeFileSync(path.join(screenshotDir, 'lyrics-stage.png'), (await captureOffscreenFrame(stageWin)).toPNG());
     stagePayload = { ...stagePayload, activeCharacterId: dragon.id, characterUrl: dragon.url, media: { ...demoMedia(), positionMs: 16_300, lastUpdatedUtcMs: Date.now() } };
     stageWin.webContents.send('lyrics-stage-state', stagePayload);
+    stageWin.webContents.send('beat', demoBeat());
     await waitUntil(stageWin, `document.getElementById('stage-root').dataset.themeCharacter === 'silver-dragon-maid'`);
     await new Promise(r => setTimeout(r, 250));
     fs.writeFileSync(path.join(screenshotDir, 'lyrics-stage-dragon.png'), (await captureOffscreenFrame(stageWin)).toPNG());
+  }
+
+  // Verify dock & lyrics fit inside compact 540x174 mode without clipping
+  stageWin.setContentSize(540, 174);
+  stageWin.webContents.send('lyrics-stage-state', { ...stagePayload, activeCharacterId: active.id, characterUrl: active.url, settings: sanitize({ ...demoState.settings, lyricsStageSize: 'medium' }), lyricsOffsetMs: 1500, lyricsOffsetRev: 3 });
+  await waitUntil(stageWin, `document.getElementById('stage-root').classList.contains('is-compact') && document.getElementById('stage-offset-reset').textContent === '+1.5s'`);
+  const compactDockFits = await stageWin.webContents.executeJavaScript(`(() => {
+    const dock = document.querySelector('.stage-dock').getBoundingClientRect();
+    const card = document.getElementById('stage-card').getBoundingClientRect();
+    return dock.left >= card.left && dock.right <= card.right && dock.width > 180;
+  })()`);
+  if (!compactDockFits) throw new Error('Compact 540x174 lyrics stage dock overflowed stage card');
+
+  const stageCheck = await stageWin.webContents.executeJavaScript(`({
+    themeChar: document.getElementById('stage-root').dataset.themeCharacter,
+    fontSize: parseFloat(getComputedStyle(document.getElementById('stage-main')).fontSize),
+    tokens: document.querySelectorAll('#stage-main .k-tok').length,
+    sub: document.getElementById('stage-sub').textContent,
+    spectrumBars: document.querySelectorAll('#stage-spectrum i').length,
+    krcBadgeVisible: !document.getElementById('stage-krc-badge').hidden,
+    sameTokNode: ${JSON.stringify(sameTokNode)},
+    midSongOk: ${JSON.stringify(midSongOk)},
+    anchorBelowOk: ${JSON.stringify(anchorBelowOk)},
+    spectrumOk: ${JSON.stringify(spectrumOk)},
+    offsetBadgeOk: ${JSON.stringify(offsetBadgeOk)},
+    compactDockFits: ${JSON.stringify(compactDockFits)},
+  })`);
+  if (stageCheck.themeChar !== 'starcat-fragile' || stageCheck.fontSize < 22 || stageCheck.tokens < 6 || stageCheck.spectrumBars !== 12 || !stageCheck.krcBadgeVisible || !stageCheck.sameTokNode || !stageCheck.midSongOk || !stageCheck.anchorBelowOk || !stageCheck.spectrumOk || !stageCheck.offsetBadgeOk || !stageCheck.compactDockFits) {
+    throw new Error('Floating lyrics stage check failed: ' + JSON.stringify(stageCheck));
   }
   stageWin.destroy();
 
@@ -485,12 +570,13 @@ app.whenReady().then(async () => {
     hasClipboardHistory: Boolean(document.getElementById('clipboardHistory')),
     hasTypingRhythm: Boolean(document.getElementById('typingRhythm')),
     hasOcrAutoTranslate: Boolean(document.getElementById('ocrAutoTranslate')),
+    hasFullscreenAutoHide: Boolean(document.getElementById('fullscreenAutoHide')),
     hasCodexEnabled: Boolean(document.getElementById('codexEnabled')),
     hasCodexHome: Boolean(document.getElementById('codexHome')),
     hasCodexMcpBtn: Boolean(document.getElementById('codex-mcp-toggle')),
     hasQuotaCalibration: Boolean(document.getElementById('cal-primary')),
   })`);
-  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 11 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasAutoLyricsBubble || !settingsCheck.hasLyricsLang || !settingsCheck.hasLyricsStageSize || !settingsCheck.hasClipboardHistory || !settingsCheck.hasTypingRhythm || !settingsCheck.hasOcrAutoTranslate || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
+  if (settingsCheck.charCards !== 2 || settingsCheck.pageCards !== 11 || settingsCheck.chatModelCount < 6 || !settingsCheck.hasWeatherCity || !settingsCheck.hasPetParticles || !settingsCheck.hasFileEater || !settingsCheck.hasHydration || !settingsCheck.hasAutoWander || !settingsCheck.hasWanderSpeed || !settingsCheck.hasMusicSync || !settingsCheck.hasAutoLyricsBubble || !settingsCheck.hasLyricsLang || !settingsCheck.hasLyricsStageSize || !settingsCheck.hasClipboardHistory || !settingsCheck.hasTypingRhythm || !settingsCheck.hasOcrAutoTranslate || !settingsCheck.hasFullscreenAutoHide || !settingsCheck.hasCodexEnabled || !settingsCheck.hasCodexHome || !settingsCheck.hasCodexMcpBtn || settingsCheck.hasQuotaCalibration) {
     throw new Error('Settings UI check failed: ' + JSON.stringify(settingsCheck));
   }
   if (screenshotDir) {

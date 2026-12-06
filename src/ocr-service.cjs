@@ -310,10 +310,21 @@ class OcrService {
       return Promise.resolve({ ok: false, error: 'worker-unavailable' });
     }
     return new Promise(resolve => {
-      const entry = { resolve, timer: null };
+      const cleanupPath = payload?.cmd === 'capture' && typeof payload.out === 'string' ? payload.out : null;
+      const entry = { resolve, timer: null, cleanupPath };
       entry.timer = setTimeout(() => {
         const idx = this.queue.indexOf(entry);
         if (idx !== -1) this.queue.splice(idx, 1);
+        if (cleanupPath) {
+          const unlinkSafe = () => { try { fs.unlinkSync(cleanupPath); } catch {} };
+          unlinkSafe();
+          // Terminate the timed-out writer worker and re-unlink once exited so a delayed write cannot leak full-screen PNGs in TEMP!
+          if (this.child === child) {
+            this.child = null;
+            child.once('exit', unlinkSafe);
+            try { child.kill(); } catch {}
+          }
+        }
         resolve({ ok: false, error: 'timeout' });
       }, this.timeoutMs);
       entry.timer.unref?.();
@@ -324,6 +335,7 @@ class OcrService {
         const idx = this.queue.indexOf(entry);
         if (idx !== -1) this.queue.splice(idx, 1);
         clearTimeout(entry.timer);
+        if (cleanupPath) { try { fs.unlinkSync(cleanupPath); } catch {} }
         resolve({ ok: false, error: 'write-failed' });
       }
     });

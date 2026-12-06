@@ -82,12 +82,19 @@ function Read-MediaState {
   }
 }
 
-while ($null -ne ($cmd = [Console]::In.ReadLine())) {
-  $cmd = $cmd.Trim()
-  if (-not $cmd) { continue }
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $line = $line.Trim()
+  if (-not $line) { continue }
+  $reqId = 0
+  $cmd = $line
+  if ($line -match '^(\d+):(.+)$') {
+    $reqId = [int]$Matches[1]
+    $cmd = $Matches[2].Trim()
+  }
   try {
     if ($cmd -eq 'query') {
       $res = Read-MediaState
+      if ($reqId -gt 0) { $res.reqId = $reqId }
       [Console]::Out.WriteLine((ConvertTo-Json -InputObject $res -Compress))
     } elseif ($cmd -in @('toggle', 'play', 'pause', 'next', 'previous')) {
       $ok = $false
@@ -102,12 +109,17 @@ while ($null -ne ($cmd = [Console]::In.ReadLine())) {
       Start-Sleep -Milliseconds 120
       $state = Read-MediaState
       $state.ok = $ok
+      if ($reqId -gt 0) { $state.reqId = $reqId }
       [Console]::Out.WriteLine((ConvertTo-Json -InputObject $state -Compress))
     } else {
-      [Console]::Out.WriteLine('{"available":false,"active":false,"status":"stopped","ok":false}')
+      $err = @{ available = $false; active = $false; status = 'stopped'; ok = $false }
+      if ($reqId -gt 0) { $err.reqId = $reqId }
+      [Console]::Out.WriteLine((ConvertTo-Json -InputObject $err -Compress))
     }
   } catch {
-    [Console]::Out.WriteLine('{"available":false,"active":false,"status":"stopped","ok":false}')
+    $err = @{ available = $false; active = $false; status = 'stopped'; ok = $false }
+    if ($reqId -gt 0) { $err.reqId = $reqId }
+    [Console]::Out.WriteLine((ConvertTo-Json -InputObject $err -Compress))
   }
   [Console]::Out.Flush()
 }
@@ -153,10 +165,21 @@ function normalizeStatus(raw) {
   return 'stopped';
 }
 
+function buildRecordingKey(media) {
+  if (!media || !media.active || !media.title) return '';
+  const src = String(media.appName || media.appId || 'unknown').toLowerCase().trim();
+  const title = String(media.title || '').normalize('NFKC').toLowerCase().trim();
+  const artist = String(media.artist || '').normalize('NFKC').toLowerCase().trim();
+  const dur = Number(media.durationMs) || 0;
+  // Coarse 5s duration bucket separates studio recordings from longer YouTube official MVs
+  const durBucket = dur >= 10_000 ? Math.round(dur / 5000) * 5 : 0;
+  return `${src}||${title}||${artist}||${durBucket}`;
+}
+
 function parseMediaPayload(raw) {
   if (!raw || typeof raw !== 'object') {
     return {
-      available: false, active: false, status: 'stopped', title: '', artist: '', album: '', appId: '', appName: '',
+      available: false, active: false, status: 'stopped', title: '', artist: '', album: '', appId: '', appName: '', recordingKey: '',
       positionMs: 0, startMs: 0, durationMs: 0, lastUpdatedUtcMs: 0, playbackRate: 1, hasTimeline: false, sampledAtMs: Date.now(),
       canToggle: false, canNext: false, canPrevious: false,
     };
@@ -173,7 +196,8 @@ function parseMediaPayload(raw) {
   const lastUpdatedUtcMs = active && Number.isFinite(Number(raw.lastUpdatedUtcMs)) && Number(raw.lastUpdatedUtcMs) > 0 ? Math.round(Number(raw.lastUpdatedUtcMs)) : 0;
   const playbackRate = active && Number.isFinite(Number(raw.playbackRate)) && Number(raw.playbackRate) > 0 && Number(raw.playbackRate) <= 4 ? Number(raw.playbackRate) : 1;
   const hasTimeline = active && (raw.hasTimeline === true || durationMs > 0 || positionMs > 0);
-  return {
+  const appName = active ? formatAppName(appId) : '';
+  const result = {
     available: raw.available !== false,
     active,
     status: active ? status : 'stopped',
@@ -181,7 +205,7 @@ function parseMediaPayload(raw) {
     artist: active ? artist : '',
     album: active ? album : '',
     appId: active ? appId : '',
-    appName: active ? formatAppName(appId) : '',
+    appName,
     positionMs,
     startMs,
     durationMs,
@@ -194,6 +218,8 @@ function parseMediaPayload(raw) {
     canPrevious: raw.canPrevious !== false,
     ...(typeof raw.ok === 'boolean' ? { ok: raw.ok } : {}),
   };
+  result.recordingKey = buildRecordingKey(result);
+  return result;
 }
 
 function projectMediaPositionMs(media, nowMs = Date.now()) {
@@ -223,6 +249,7 @@ function demoMedia() {
     album: 'Midnight Commits',
     appId: 'Spotify.exe',
     appName: 'Spotify',
+    recordingKey: 'spotify||starlight coding lo-fi||starcat radio||195',
     positionMs: 16_300,
     startMs: 0,
     durationMs: 196_000,
@@ -258,6 +285,7 @@ class MediaService {
     this.buffer = '';
     this.decoder = new StringDecoder('utf8');
     this.queue = [];
+    this.nextReqId = 1;
     this.timer = null;
     this.closed = false;
     this.restarts = 0;
@@ -294,11 +322,21 @@ class MediaService {
         const line = this.buffer.slice(0, nl).replace(/^\uFEFF/, '').trim();
         this.buffer = this.buffer.slice(nl + 1);
         if (!line || !line.startsWith('{')) continue;
-        const next = this.queue.shift();
-        if (!next) continue;
+        let parsedJson = null;
+        try { parsedJson = JSON.parse(line); } catch {}
+        // Match by explicit reqId first so late replies from timed-out queries NEVER answer a newer command!
+        let idx = -1;
+        if (parsedJson && Object.hasOwn(parsedJson, 'reqId')) {
+          if (!Number.isInteger(parsedJson.reqId) || parsedJson.reqId <= 0) continue;
+          idx = this.queue.findIndex(item => item.reqId === parsedJson.reqId);
+          if (idx === -1) continue; // Stale reply for an already-timed-out request -> safely drop!
+        } else if (this.queue.length > 0) {
+          idx = 0;
+        }
+        if (idx === -1) continue;
+        const [next] = this.queue.splice(idx, 1);
         clearTimeout(next.timer);
-        try { next.resolve(JSON.parse(line)); }
-        catch { next.resolve(null); }
+        next.resolve(parsedJson);
       }
       if (this.buffer.length > 64 * 1024) this.buffer = '';
     });
@@ -320,7 +358,8 @@ class MediaService {
     const child = this._ensureWorker();
     if (!child || !child.stdin?.writable) return Promise.resolve(null);
     return new Promise(resolve => {
-      const entry = { resolve, timer: null };
+      const reqId = this.nextReqId++;
+      const entry = { reqId, resolve, timer: null };
       entry.timer = setTimeout(() => {
         const idx = this.queue.indexOf(entry);
         if (idx !== -1) this.queue.splice(idx, 1);
@@ -329,7 +368,7 @@ class MediaService {
       entry.timer.unref?.();
       this.queue.push(entry);
       try {
-        child.stdin.write(command + '\n');
+        child.stdin.write(`${reqId}:${command}\n`);
       } catch {
         const idx = this.queue.indexOf(entry);
         if (idx !== -1) this.queue.splice(idx, 1);
@@ -445,6 +484,7 @@ module.exports = {
   MEDIA_WORKER_SCRIPT,
   formatAppName,
   parseMediaPayload,
+  buildRecordingKey,
   projectMediaPositionMs,
   demoMedia,
 };

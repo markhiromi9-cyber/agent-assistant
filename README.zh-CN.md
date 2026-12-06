@@ -10,13 +10,13 @@
 
 ## 界面预览
 
-| 640×188 独立悬浮艺术歌词舞台 · 星喵（`v1.5.0`） | 640×188 独立悬浮艺术歌词舞台 · 银龙女仆（`v1.5.0`） |
+| 640×188 悬浮艺术歌词舞台 + 12 段实时频谱 · 星喵（`v2.0.0`） | 640×188 悬浮艺术歌词舞台 + 12 段实时频谱 · 银龙女仆（`v2.0.0`） |
 | --- | --- |
-| [<img src="docs/screenshots/lyrics-stage.png" width="405" alt="星喵 640×188 1:1 宽幅独立悬浮艺术歌词气泡，酷狗/网易云/LRCLIB 三源并发中文歌词逐字柔边扫光">](docs/screenshots/lyrics-stage.png) | [<img src="docs/screenshots/lyrics-stage-dragon.png" width="405" alt="银龙女仆 640×188 1:1 宽幅独立悬浮月夜冰蓝楷体艺术歌词气泡，逐字柔边扫光">](docs/screenshots/lyrics-stage-dragon.png) |
+| [<img src="docs/screenshots/lyrics-stage.png" width="405" alt="星喵 640×188 1:1 宽幅悬浮艺术歌词气泡，支持酷狗原生 .krc 逐字扫光与 12 段 WASAPI 实时频谱">](docs/screenshots/lyrics-stage.png) | [<img src="docs/screenshots/lyrics-stage-dragon.png" width="405" alt="银龙女仆 640×188 1:1 宽幅悬浮月夜冰蓝楷体艺术歌词气泡与 12 段实时频谱">](docs/screenshots/lyrics-stage-dragon.png) |
 
-| 窗内回退艺术歌词气泡 | 星喵 · 实时时间与天气 | 专属扑中红点动作（`v0.10.0`） | 截图原生 OCR 取字 + 翻译（`v0.11.0`） |
+| 桌面小助手 · 音乐与 12 段实时频谱（`v2.0.0`） | 星喵 · 实时时间与天气 | 专属扑中红点动作（`v0.10.0`） | 截图取字译 + 取色色板（`v2.0.0`） |
 | --- | --- | --- | --- |
-| [<img src="docs/screenshots/widget-lyrics.png" width="195" alt="星喵戴上专属耳机踩着真实节拍顺滑左右摇摆，独立艺术字歌词气泡框实时渐进扫光演唱">](docs/screenshots/widget-lyrics.png) | [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent 助手时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-pounce.png" width="195" alt="扑中红点时专属前扑立绘、三段式弧线扑抓与金红冲击波">](docs/screenshots/widget-pounce.png) | [<img src="docs/screenshots/widget-ocr.png" width="195" alt="快捷键区域截图 Windows 原生离线 OCR 取字与极速翻译">](docs/screenshots/widget-ocr.png) |
+| [<img src="docs/screenshots/widget-music.png" width="195" alt="桌面小助手音乐页 12 段 WASAPI 实时音频频谱与星喵戴耳机听歌立绘">](docs/screenshots/widget-music.png) | [<img src="docs/screenshots/widget-weather.png" width="195" alt="Agent 助手时间与天气气泡">](docs/screenshots/widget-weather.png) | [<img src="docs/screenshots/widget-pounce.png" width="195" alt="扑中红点时专属前扑立绘、三段式弧线扑抓与金红冲击波">](docs/screenshots/widget-pounce.png) | [<img src="docs/screenshots/widget-ocr.png" width="195" alt="Windows 原生离线截图 OCR 取字翻译与 Ctrl+Alt+C 屏幕取色最近色板">](docs/screenshots/widget-ocr.png) |
 
 | 银龙女仆 · 艺术字歌词（`v1.4.0`） | 效率工具 · 剪贴板管家（`v0.10.0`） | 效率工具 · 敲码节奏 KPM（`v0.10.0`） | 桌面小助手（监控 · 音乐 · 噪音 · 便签） |
 | --- | --- | --- | --- |
@@ -24,7 +24,13 @@
 
 ## 核心功能
 
-- **🎧 640×188 宽幅零闪烁独立艺术字歌词舞台 + 中繁全曲库精准同步 + 顺滑真节拍左右摆动（`v1.6.0` 稳定升级）**：
+- **🌈 `v2.0.0` 音乐舞台与桌面全能重磅升级（经 Codex 对抗式审查全量加固）**：
+  - **12 段真实音频 WASAPI FFT 实时频谱律动**：彻底修复 Windows WASAPI COM `[PreserveSig]` 互操作与 `WAVE_FORMAT_EXTENSIBLE` 格式解析，内置 `1024–8192` 点自适应 Hann 窗 Cooley-Tukey FFT（全面适配 `8–192 kHz` 采样率且严格过滤 Nyquist 以上空频段）；在 `640×188` 悬浮艺术歌词舞台底部与「桌面小助手 → 🎵 音乐」页实时呈现柔光 12 段跳动频谱条（GPU 合成 `scaleY`，自动尊重系统减少动效设置）。
+  - **酷狗原生 `.krc` 毫秒级逐字歌词 + 内嵌多语翻译**：支持安全有界解密酷狗原生 `.krc` 逐字卡拉 OK（含 `krc1` 魔数校验、解压防炸弹上限、完整兼容带空行/紧凑版 `[language:]` 内嵌中译与罗马音、失败自动回退 `fmt=lrc`），命中原生逐字歌词时舞台顶部点亮 `✦` 星芒徽标！
+  - **单曲级歌词时间校准微调（`-0.5 / ⏱ / +0.5`，按住 `Shift` ±2.0s）**：悬停歌词舞台（或窗内演唱气泡）即可一键提前或延后歌词，轻松适配带剧情前奏的官方 MV；校准值按录音键独立原子持久化（`lyrics-offsets.json`，200 条 LRU，带 `recordingKey + trackGeneration` 防串曲校验与 SMTC `reqId` 严格配对），暂停状态下也能即时重绘！
+  - **🎬 全屏沉浸自动避让（游戏 / 电影 / 演示免打扰）**：轻量 Per-Monitor-DPI-Aware Windows 前台全屏检测（仅在同屏全屏时隐藏星喵与歌词舞台，2 次采样防抖 + 进程异常自动 fail-open 恢复），单一显隐状态机严格保留用户手动 `Ctrl+Alt+M` 隐藏意图，退出全屏立刻回到桌面。
+  - **🎨 全局快捷键屏幕取色器（`Ctrl+Alt+C`）**：精确冻结当前光标所在显示器的原生分辨率画面，提供 **15×15 像素级高清放大镜**、**`Tab`/`Space` 实时切换 HEX / RGB / HSL**、**方向键 1px 微调**、单击复制并同步至「效率工具 → 📸 取字译」最近色板（支持点击色块一键复贴，与截屏 OCR 共享会话互斥锁）。
+- **🎧 640×188 宽幅零闪烁独立艺术字歌词舞台 + 中繁全曲库精准同步 + 顺滑真节拍左右摆动（`v1.6.1` 稳定基座）**：
   - **1:1 宽幅零闪烁独立悬浮艺术歌词气泡框（640×188 DIP，不随挂件压缩）**：开始放歌时**自动平滑切到角色头顶的台词大气泡**（单主控自动切换状态机，暂停、停止或切回无播放时自动收起恢复原本的气泡页，再次播放自动重现）；采用请求坐标缓存与零重建 DOM 渲染，彻底根治高 DPI（125%/150%）缩放闪烁与中途打开歌单时的负锚点卡顿；支持自由拖动、`640×188` / `540×174` 一键切换 `A±` 与角色专属艺术字适配（星喵星紫霓虹 / 银龙女仆月夜冰蓝楷体）。
   - **2,500+ 权威繁简映射 + 酷狗 / 网易云 / LRCLIB 多源多假设同步引擎**：内置 2,505 对完整繁简汉字映射表，支持 YouTube 官方 MV `歌手 英文名【歌名】HD MV`（如 `薛之謙 Joker Xue【動物世界】`）、B 站 `【歌手】歌名`、歌词搬运频道 `歌手 - 歌名『歌词』`、反向 `歌名 - 歌手` 与 OST 括号清理；自动识别浏览器搬运频道名并优先匹配网易云逐字 `yrc` 与酷狗同步歌词，同时严防同名异唱误匹配！
   - **纯粹顺滑的真实节拍左右摆动 + 专属戴耳机听歌表情**：Windows WASAPI 回环 PCM 音频引擎实时计算真实 `65–180 BPM`（单调递增 PLL 零抖动、零相位回扯），搭配星喵与银龙女仆专属头戴耳机微笑听歌立绘。

@@ -11,6 +11,16 @@ const PUNCT_RE = /[，,。！？!?;；、…·~—\-]/;
 let current = null;
 let lastCharacterUrl = '';
 let lastLocale = '';
+let lastOffsetMs = 0;
+let lastOffsetRev = -1;
+
+const spectrumState = {
+  target: new Float32Array(12),
+  display: new Float32Array(12),
+  hasBands: false,
+  lastPacketAt: 0,
+  lastFrameAt: 0,
+};
 
 const clock = window.MaidLyricsClock.createLyricsClock();
 const stageState = {
@@ -148,7 +158,53 @@ function syncAnchor(value) {
 }
 
 function projectPosMs(nowPerf = performance.now()) {
-  return clock.positionMs(nowPerf);
+  return clock.positionMs(nowPerf, Number(current?.lyricsOffsetMs) || 0);
+}
+
+function formatOffsetBadge(ms) {
+  const n = Math.round(Number(ms) || 0);
+  if (n === 0) return '⏱';
+  const sec = n / 1000;
+  const str = Number.isInteger(sec) ? String(sec) : sec.toFixed(1);
+  return `${sec > 0 ? '+' : ''}${str}s`;
+}
+
+function handleStageBeat(packet) {
+  if (!packet || typeof packet !== 'object') return;
+  const bands = Array.isArray(packet.bands) && packet.bands.length === 12 ? packet.bands : null;
+  if (!bands || packet.silent === true) {
+    for (let i = 0; i < 12; i++) spectrumState.target[i] = 0;
+    if (!bands) spectrumState.hasBands = false;
+  } else {
+    spectrumState.hasBands = true;
+    spectrumState.lastPacketAt = performance.now();
+    for (let i = 0; i < 12; i++) {
+      const v = Number(bands[i]);
+      spectrumState.target[i] = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+    }
+  }
+  const specEl = $('stage-spectrum');
+  if (specEl) {
+    specEl.hidden = !spectrumState.hasBands || Boolean(reducedMotionQuery?.matches) || current?.media?.status !== 'playing';
+  }
+}
+
+function paintStageSpectrum(nowPerf) {
+  const specEl = $('stage-spectrum');
+  if (!specEl || specEl.hidden || reducedMotionQuery?.matches) return;
+  const dt = spectrumState.lastFrameAt ? Math.min(0.05, Math.max(0.004, (nowPerf - spectrumState.lastFrameAt) / 1000)) : 0.016;
+  spectrumState.lastFrameAt = nowPerf;
+  const stale = (nowPerf - spectrumState.lastPacketAt) > 1200;
+  const bars = specEl.children;
+  for (let i = 0; i < 12 && i < bars.length; i++) {
+    const goal = stale ? 0 : spectrumState.target[i];
+    const cur = spectrumState.display[i];
+    const tau = goal > cur ? 0.045 : 0.14;
+    const next = cur + (goal - cur) * (1 - Math.exp(-dt / tau));
+    spectrumState.display[i] = next < 0.004 ? 0 : next;
+    const scale = 0.08 + spectrumState.display[i] * 0.92;
+    bars[i].style.transform = `scaleY(${scale.toFixed(3)})`;
+  }
 }
 
 function buildDom(mainEl, tokens) {
@@ -216,7 +272,7 @@ function renderPlainList(lyrics, rows, canManualSync) {
     btn.addEventListener('click', event => {
       event.stopPropagation();
       if (canManualSync && row.timeMs >= 0) {
-        clock.setManualPosition(row.timeMs, i);
+        clock.setManualPosition(row.timeMs, i, Number(current?.lyricsOffsetMs) || 0);
         stageState.activeIdx = -99;
         stageState.lineContentSig = '';
         updateFrame(current, true);
@@ -325,19 +381,24 @@ function updateFrame(value = current, force = false) {
   paintProgress(posMs);
 }
 
-function tick() {
+function tick(nowPerf) {
   stageState.rafId = null;
   if (document.hidden || !current || current.media?.status !== 'playing') return;
   updateFrame(current, false);
+  paintStageSpectrum(nowPerf);
   stageState.rafId = requestAnimationFrame(tick);
 }
 
 function syncLoop(playing) {
   if (playing && !document.hidden) {
-    if (!stageState.rafId) stageState.rafId = requestAnimationFrame(tick);
+    if (!stageState.rafId) {
+      spectrumState.lastFrameAt = 0;
+      stageState.rafId = requestAnimationFrame(tick);
+    }
   } else if (stageState.rafId) {
     cancelAnimationFrame(stageState.rafId);
     stageState.rafId = null;
+    spectrumState.lastFrameAt = 0;
   }
 }
 
@@ -431,6 +492,26 @@ function render(value) {
   const label = active ? ([media.title, media.artist].filter(Boolean).join(' · ') || media.appName || '') : '';
   $('stage-track').textContent = label;
   $('stage-track').title = label;
+  if ($('stage-krc-badge')) $('stage-krc-badge').hidden = !(value.lyrics?.isWordTimed === true && active);
+
+  const offsetMs = Number(value.lyricsOffsetMs) || 0;
+  const offsetRev = Number(value.lyricsOffsetRev) || 0;
+  const offsetChanged = offsetMs !== lastOffsetMs || offsetRev !== lastOffsetRev;
+  lastOffsetMs = offsetMs;
+  lastOffsetRev = offsetRev;
+  const resetPill = $('stage-offset-reset');
+  if (resetPill) {
+    resetPill.textContent = formatOffsetBadge(offsetMs);
+    resetPill.classList.toggle('is-nonzero', offsetMs !== 0);
+    resetPill.disabled = !active || offsetMs === 0;
+  }
+  if ($('stage-offset-minus')) $('stage-offset-minus').disabled = !active;
+  if ($('stage-offset-plus')) $('stage-offset-plus').disabled = !active;
+
+  const specEl = $('stage-spectrum');
+  if (specEl) {
+    specEl.hidden = !playing || !spectrumState.hasBands || Boolean(reducedMotionQuery?.matches);
+  }
 
   const desiredLang = value.settings?.lyricsLang || value.lyrics?.language || 'bilingual';
   const langSel = $('stage-lang');
@@ -443,7 +524,7 @@ function render(value) {
   $('stage-size').textContent = value.settings?.lyricsStageSize === 'medium' ? 'A+' : 'A-';
   $('stage-reset-pos').hidden = !value.hasStageOffset;
 
-  updateFrame(value, false);
+  updateFrame(value, offsetChanged);
   syncLoop(playing);
 }
 
@@ -461,6 +542,32 @@ $('stage-lang')?.addEventListener('change', async event => {
 $('stage-size')?.addEventListener('click', async e => { e.stopPropagation(); await window.lyricsStage.toggleSize(); });
 $('stage-reset-pos')?.addEventListener('click', async e => { e.stopPropagation(); await window.lyricsStage.resetPosition(); });
 $('stage-back')?.addEventListener('click', async e => { e.stopPropagation(); await window.lyricsStage.dismiss(); });
+$('stage-offset-minus')?.addEventListener('click', async e => {
+  e.stopPropagation();
+  await window.lyricsStage.funAction({
+    mode: 'lyrics-offset-nudge',
+    deltaMs: e.shiftKey ? -2000 : -500,
+    trackGeneration: current?.media?.trackGeneration,
+    recordingKey: current?.media?.recordingKey || '',
+  });
+});
+$('stage-offset-plus')?.addEventListener('click', async e => {
+  e.stopPropagation();
+  await window.lyricsStage.funAction({
+    mode: 'lyrics-offset-nudge',
+    deltaMs: e.shiftKey ? 2000 : 500,
+    trackGeneration: current?.media?.trackGeneration,
+    recordingKey: current?.media?.recordingKey || '',
+  });
+});
+$('stage-offset-reset')?.addEventListener('click', async e => {
+  e.stopPropagation();
+  await window.lyricsStage.funAction({
+    mode: 'lyrics-offset-reset',
+    trackGeneration: current?.media?.trackGeneration,
+    recordingKey: current?.media?.recordingKey || '',
+  });
+});
 
 // Smooth dragging on the floating lyrics stage
 const card = $('stage-card');
@@ -515,4 +622,5 @@ document.addEventListener('visibilitychange', () => {
 
 window.lyricsStage.onState(render);
 window.lyricsStage.onAnchor?.(applyStageAnchor);
+window.lyricsStage.onBeat?.(handleStageBeat);
 window.lyricsStage.getState().then(render);
